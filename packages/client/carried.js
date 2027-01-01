@@ -23,10 +23,11 @@ export function carryLines(S, e) {
   };
 }
 
-// The sheet's Speed: as it always was, unless what the hero carries slows them; then the Speed that is left, and why.
+// The sheet's Speed: the one in force. Where what the hero carries slows them, why; where anything else changed it, what it is normally.
 export function speedFact(S, e) {
-  const slowed = !!carryLines(S, e)?.slowed;
-  return slowed ? `<span id="sheet-speed">Speed ${speedOf(S, e)} ft (slowed by what they carry)</span>` : `<span>Speed ${e.speed} ft</span>`;
+  if (carryLines(S, e)?.slowed) return `<span id="sheet-speed">Speed ${speedOf(S, e)} ft (slowed by what they carry)</span>`;
+  const now = speedOf(S, e);
+  return now === (e.speed ?? 0) ? `<span>Speed ${e.speed} ft</span>` : `<span id="sheet-speed">Speed ${now} ft (normally ${e.speed})</span>`;
 }
 
 const open = new Set();      // the heroes whose list is open: kept while the sheet is drawn again

@@ -270,10 +270,14 @@ export function asideWatch() {
   };
 }
 
-// The lasting effects a row shows: the ones the creature casts or is under, as { id, name, conc, text, time } (`text`: the tag, with " 3r" or " until 06:00" left; `time`: `timeOffer`, for the DM's row).
+// Whether `e` wears the effect's chip (#2404): it is on `e`, `e` is concentrating on it, or it is on no creature (an area, a light on a thing), where its caster's chip is the only place to see and end it.
+// Only what his spell does to another, without Concentration, leaves the caster.
+export const wears = (fx, e) => (fx.parts ?? []).some((p) => p.target === e.id && !p.ended) || (fx.source === e.id && (!!fx.conc || !(fx.parts ?? []).some((p) => !p.ended)));
+
+// The lasting effects a row shows: the ones the creature concentrates on or is under, as { id, name, conc, text, time } (`text`: the tag, with " 3r" or " until 06:00" left; `time`: `timeOffer`, for the DM's row).
 export function effectsOn(S, e, dm = false) {
   const enc = S.encounter;
-  return (S.effects || []).filter((f) => f.source === e.id || (f.parts || []).some((p) => p.target === e.id && !p.ended)).map((f) => {
+  return (S.effects || []).filter((f) => wears(f, e)).map((f) => {
     const left = !f.until ? '' : f.until.clock !== undefined ? ` until ${clockText(f.until.clock)}` : enc ? ` ${Math.max(0, f.until.round - enc.round)}r` : '';
     return { id: f.id, name: f.name, conc: !!f.conc, text: `${f.name}${f.conc ? ' (C)' : ''}${left}`, time: dm ? timeOffer(S, f) : null };
   });

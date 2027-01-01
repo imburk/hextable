@@ -631,7 +631,12 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
     const sec = ev.target.closest('.sec-index .menu-row[data-sec]'), at = leafOf(path);
     if (sec && el.contains(sec) && at) { go([at, sec.dataset.sec]); return; }
     const jump = ev.target.closest('[data-menu-open]');     // a button of a screen that opens another place (Setup's rows to the Dice screen, DM tools, About)
-    if (jump && el.contains(jump)) go(land(valid(pathOf(jump.dataset.menuOpen), reach())));
+    if (jump && el.contains(jump)) {
+      go(land(valid(pathOf(jump.dataset.menuOpen), reach())));
+      // #2402: a row that names a part of the screen it opens (DM tools' "Shops and loot") brings that part to the top, after the screen's own reveal
+      const part = jump.dataset.menuPart;
+      if (part) requestAnimationFrame(() => { const p = $(part); if (p?.getClientRects().length) body.scrollTop += p.getBoundingClientRect().top - body.getBoundingClientRect().top - 4; });
+    }
   });
   $('ring-ok').addEventListener('click', () => { prefs.set('hextable.seen.ring', true); paint(); focusHere(); });
   $('drawer-back').addEventListener('click', () => { if (under(leafOf(path), subOf(path))) back(); else toList(); });       // \u2039 Menu goes to the list whatever section is open

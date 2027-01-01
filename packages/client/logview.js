@@ -142,8 +142,8 @@ export function undoWords(ev, dm) {
 export const lastLineEvent = (ev, dm) => (!dm && ev?.type === 'undone' ? { type: 'std', id: '' } : ev);
 // A fall is told on every screen that was sent it (the log, a toast), and stays as the last line on each of them, not only the faller's: for a fall the last-thing line (lastline.js) counts every creature as the viewer's.
 export const lastLineOwns = (ev, owns) => (ev?.type === 'fell' || ev?.type === 'undone' ? () => true : owns);
-// A player's line at ground the DM has not shown names nobody who can change that: it says to ask.
-export const askTheDm = (words) => (typeof words === 'string' && words ? `${words.replace(/\.$/, '')}; ask the DM.` : words);
+// A player's tap on ground not seen yet: a step closer is often enough, so that is said first, then who to ask (#2402).
+export const askTheDm = (words) => (typeof words === 'string' && words ? `${words} Try a step closer, or ask the DM.` : words);
 // The log's kind of an event: combat, explore, loot, talk or dm. Where it stands (inside a fight or not) refines combat and explore.
 export function kindOf(ev) {
   const t = ev?.type;
