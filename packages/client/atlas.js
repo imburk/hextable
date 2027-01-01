@@ -19,7 +19,7 @@ import { NAV_SCALES, ROUTE_MODES, TRAVEL_TERRAIN, worldFile, WORLD_LIMITS } from
 import { escStrict as esc } from './esc.js';
 import { READY_MAP, readyPicture } from './readymap.js';
 import { battleChoices, chanceText, keptAt, newRow, tableAction, tableForm, tableOf, tablesFor, checksSay } from './atlasedit.js';
-import { addFoe, DRAWN_ROWS, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, takeable, takesText, terrainWords } from './fighthere.js';
+import { addFoe, DRAWN_ROWS, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, takeName, takeable, takesText, terrainWords } from './fighthere.js';
 import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, roadTitle, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, goingIn, watchingText, waysOut, waysTo, wayMinutes, wayName, mapSources, newPlace, pinToPlace, placeAction, placeNameFor, rolls, STOPPED_SAYS, homeTip, goAgain } from './travel.js';
 
 const $ = (id) => document.getElementById(id);
@@ -243,10 +243,10 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     return true;
   }
   // Those there already, and which of them the DM has left unticked.
-  const taken = (choices) => takeable(S(), choices, fighters()).filter((e) => !sel.left.has(e.id));
+  const taken = (choices) => takeable(S(), choices, fighters()).filter((g) => !sel.left.has(g[0].id));
   function takeBox(choices) {
     const all = takeable(S(), choices, fighters()); if (!all.length) return '';
-    return `<div class="at-take" role="group" aria-label="Takes along"><p class="at-facts">${esc(takesText(taken(choices)))}</p>${all.map((e) => `<label class="check at-keep"><input type="checkbox" data-in="take" data-id="${esc(e.id)}"${sel.left.has(e.id) ? '' : ' checked'}> ${esc(e.name)}${e.hidden ? ' (hidden)' : ''}</label>`).join('')}</div>`;
+    return `<div class="at-take" role="group" aria-label="Takes along"><p class="at-facts">${esc(takesText(taken(choices)))}</p>${all.map((g) => `<label class="check at-keep"><input type="checkbox" data-in="take" data-id="${esc(g[0].id)}"${sel.left.has(g[0].id) ? '' : ' checked'}> ${esc(takeName(g))}${g.some((e) => e.hidden) ? ` (${g.every((e) => e.hidden) ? 'hidden' : 'one of them hidden'})` : ''}</label>`).join('')}</div>`;
   }
   const foundList = () => searchFoes(sel.q).map((m) => btn('foe-add', `Add ${m.name}`, { data: { monster: m.id } })).join('') || (sel.q.trim() ? '<p class="note">No monster by that name.</p>' : '');
   function foeBox(foes, along = 0) {
@@ -735,7 +735,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       const r = own ? c && { entry: { kind: 'drawn', map: drawing.blank(own.grid) } } : rows && [...rows.bound, ...rows.fitting, ...rows.others].find((x) => x.key === d.key); if (!r) return;
       const wrong = (why) => { sel.wrong = why; card.scrollTop = 0; draw(); };
       if (busy()) return wrong('The table was still playing a turn. Tap again.');
-      const a = { ...fightAction(r.entry, { journey: !!at.journey, who: fighters(), foes: sel.foes, row: sel.row, shown: foesShown(S(), sel).length, how: sel.how, close: sel.close, take: taken(c).map((e) => e.id) }), ...(d.stale ? { stale: d.stale } : {}) };
+      const a = { ...fightAction(r.entry, { journey: !!at.journey, who: fighters(), foes: sel.foes, row: sel.row, shown: foesShown(S(), sel).length, how: sel.how, close: sel.close, take: taken(c).flat().map((e) => e.id) }), ...(d.stale ? { stale: d.stale } : {}) };
       // Asked of the engine on a copy, where the copy has the map: the transport alone holds the world file's maps.
       if (r.entry.kind !== 'place' && !a.bound) { const t = tryOut(a); if (!t.ok) return wrong(t.error); }
       // The table goes to the map and the atlas puts itself away; a fight aboard moves nobody, so the card goes back by itself.

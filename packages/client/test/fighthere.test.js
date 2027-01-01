@@ -154,7 +154,7 @@ test('those at the spot are listed and taken along: not the party, the dead, or 
   const a = add('goblin-warrior', 3), b = add('goblin-warrior', 5), c = add('wolf', 7), d = add('wolf', 9);
   (s.world.at ??= {})[c.id] = 'elsewhere'; d.dead = true;
   const choices = fightChoices(s), list = FH.takeable(s, choices);
-  assert.deepEqual(list.map((e) => e.id), [a.id, b.id]);
+  assert.deepEqual(list.map((g) => g.map((e) => e.id)), [[a.id], [b.id]]);
   assert.equal(FH.takesText(list), `Takes along: ${a.name}, ${b.name}`); assert.equal(FH.takesText([]), 'Takes along: nobody');
   const entry = rows(s).others[0].entry;
   const act = FH.fightAction(entry, { take: [a.id], close: true });
@@ -179,7 +179,22 @@ test('on a journey, whoever was added on the road is listed and goes along to th
   ok({ type: 'loadMap', node: 'keep' }); ok({ type: 'journey', route: 'road' });
   ok({ type: 'spawn', monster: 'goblin-warrior', at: { q: 0, r: 3 } });
   const a = Object.values(s.entities).at(-1), choices = fightChoices(s), list = FH.takeable(s, choices);
-  assert.deepEqual(list.map((e) => e.id), [a.id]);
+  assert.deepEqual(list.flat().map((e) => e.id), [a.id]);
   ok(FH.fightAction({ kind: 'stock', stock: 'forest-road' }, { journey: true, foes: null, take: [a.id] }));
   assert.ok(s.entities[a.id] && s.encounter);
+});
+
+test('a mount and its rider, or a master and its companion, are one tick that names them all: unticked, none of them comes', () => {
+  const { s, ok } = game();
+  ok({ type: 'jump', pin: 'p-tavern' });
+  const add = (monster, r) => { ok({ type: 'spawn', monster, at: { q: 0, r } }); return Object.values(s.entities).at(-1); };
+  const goblin = add('goblin-warrior', 3), wolf = add('wolf', 6), master = add('goblin-warrior', 9), pet = add('wolf', 12);
+  goblin.riding = { on: wolf.id }; wolf.rider = goblin.id; pet.bond = { to: master.id };
+  (s.world.at ??= {})[pet.id] = 'elsewhere';
+  const groups = FH.takeable(s, fightChoices(s));
+  assert.deepEqual(groups.map((g) => g.map((e) => e.id)), [[wolf.id, goblin.id], [master.id, pet.id]]);
+  assert.equal(FH.takeName(groups[0]), `${wolf.name}, with ${goblin.name}`);
+  assert.equal(FH.takesText(groups), `Takes along: ${wolf.name}, with ${goblin.name}; ${master.name}, with ${pet.name}`);
+  ok(FH.fightAction(rows(s).others[0].entry, { take: groups[1].map((e) => e.id) }));
+  assert.ok(s.entities[master.id] && s.entities[pet.id] && !s.entities[wolf.id] && !s.entities[goblin.id]);
 });

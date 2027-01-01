@@ -31,15 +31,26 @@ export function stepFoe(list, i, by) {
 }
 
 // ---------- those already there ----------
-// Who of the place in play would come along (`take`, #2405): each creature there that is up and neither of the party nor going with it (`who`, the party's group; all of it without), and on a navigation map one at the fight's pin or at
+// Creatures that go only together (a mount and its rider, a master and its companion) as one group each, the one the others go with first.
+function linked(list) {
+  const of = new Map(list.map((e) => [e.id, [e]]));
+  const join = (a, b) => { const x = of.get(a), y = of.get(b); if (x && y && x !== y) for (const e of y) { x.push(e); of.set(e.id, x); } };
+  for (const e of list) { join(e.id, e.riding?.on); join(e.id, e.bond?.to); }
+  return [...new Set(list.map((e) => of.get(e.id)))].map((g) => {
+    const ids = new Set(g.map((e) => e.id)), head = g.find((e) => !ids.has(e.riding?.on) && !ids.has(e.bond?.to)) ?? g.find((e) => e.rider) ?? g[0];
+    return [head, ...g.filter((e) => e !== head)];
+  });
+}
+// Who of the place in play would come along (`take`, #2405), in those groups, each ticked or not as one: each creature there that is up and neither of the party nor going with it (`who`, the party's group; all of it without), and on a navigation map one at the fight's pin or at
 // none. Nobody where the map in play is a battle map (the deck of a vessel: its crew stays).
 export function takeable(S, choices, who = null) {
   if (!choices || !S.map?.holding) return [];
   const here = S.entities, set = [...(who ?? Object.values(here).filter((e) => e.side === 'party').map((e) => e.id)), ...(S.journey?.travellers ?? []).filter((id) => Object.hasOwn(here, id))];
   const gone = goingWith(here, set).ids ?? new Set(set), pin = (id) => (S.journey ? null : S.world?.at?.[id] ?? null);
-  return Object.values(here).filter((e) => e.side !== 'party' && !e.dead && !gone.has(e.id) && [null, choices.pin].includes(pin(e.id)));
+  return linked(Object.values(here).filter((e) => e.side !== 'party' && !e.dead && !gone.has(e.id))).filter((g) => g.some((e) => [null, choices.pin].includes(pin(e.id))));
 }
-export const takesText = (list) => `Takes along: ${list.map((e) => e.name).join(', ') || 'nobody'}`;
+export const takeName = ([head, ...rest]) => (rest.length ? `${head.name}, with ${rest.map((e) => e.name).join(' and ')}` : head.name);
+export const takesText = (groups) => `Takes along: ${groups.map(takeName).join(groups.some((g) => g.length > 1) ? '; ' : ', ') || 'nobody'}`;
 
 // ---------- the maps ----------
 const BOUND_MARKS = { place: 'the map at this pin', aboard: 'the deck they are on', map: 'set for this spot' };
