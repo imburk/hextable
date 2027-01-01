@@ -147,17 +147,56 @@ export const outlineRgb = (colour) => {
   return typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h) ? hexToRgb(h) : hexToRgb(OUTLINE_NAMES.blue);
 };
 // What the walls pass draws of outlines, as text: the walls are rebuilt when it changes.
-// #1729: a container (a chest, or any thing built like it: it has a closed and an open state, and stays in its hex when open) that is open or
-// broken open shows a small heap of gold. Presentation only: it is not what is inside, and nothing is sent for it.
-export function showsGold(o) {
+// A container: a chest, or any thing built like it (it has a closed and an open state, and stays in its hex when open).
+export function isChest(o) {
   const d = objectDef(o), st = d?.states;
-  return !!st && d.kind === 'thing' && !!st.closed && !!st.open && !!st.open.blocks?.includes('move') && (o.state === 'open' || o.state === 'broken');
+  return !!st && d.kind === 'thing' && !!st.closed && !!st.open && !!st.open.blocks?.includes('move');
 }
+// #1729: a container that is open or broken open shows a small heap of gold (one with no model; #2416). Presentation only: it is not what is inside, and nothing is sent for it.
+export const showsGold = (o) => isChest(o) && (o.state === 'open' || o.state === 'broken');
 export const GOLD = [0.98, 0.72, 0.1];
-// A low mound of gold with a few coins about it, its middle at (x, z) on the floor at y.
-function goldAt(b, x, z, y) {
-  b.lathe(x, z, y, [[0.36, 0], [0.33, 0.07], [0.2, 0.17], [0, 0.22]], 8, 0.3, (i) => shade(GOLD, [0.75, 1, 1.15][i] ?? 1));
-  for (const [dx, dz] of [[-0.3, 0.2], [0.3, -0.16], [0.2, 0.29]]) b.lathe(x + dx, z + dz, y, [[0.1, 0], [0.1, 0.035], [0, 0.04]], 6, 0, () => shade(GOLD, 1.2));
+// A low mound of gold with a few coins about it, its middle at (x, z) on the floor at y, `k` times its usual size.
+function goldAt(b, x, z, y, k = 1) {
+  const at = (profile) => profile.map(([r, h]) => [r * k, h * k]);
+  b.lathe(x, z, y, at([[0.36, 0], [0.33, 0.07], [0.2, 0.17], [0, 0.22]]), 8, 0.3, (i) => shade(GOLD, [0.75, 1, 1.15][i] ?? 1));
+  for (const [dx, dz] of [[-0.3, 0.2], [0.3, -0.16], [0.2, 0.29]]) b.lathe(x + dx * k, z + dz * k, y, at([[0.1, 0], [0.1, 0.035], [0, 0.04]]), 6, 0, () => shade(GOLD, 1.2));
+}
+// #2416: a box in drawing units from (x0, y0, z0) to (x1, y1, z1), its top and four sides (the floor hides its bottom).
+function box(b, [x0, y0, z0], [x1, y1, z1], col, a = 1) {
+  const c = (f) => [col[0] * f, col[1] * f, col[2] * f, a];
+  b.quad([x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], c(1.12));
+  b.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], c(1));
+  b.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], c(0.9));
+  b.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], c(0.8));
+  b.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], c(0.8));
+}
+// A chest with no model: a wooden box with a lid and two bands, its lock toward +Z. Open, the lid stands up at the back and the heap lies in it. In the theme's door wood and wall grey
+// (a trap's bands are red, as its marker was); `a` is see-through for one the party has not found. About 3 ft by 2, a Small object.
+export const CHEST = { w: 0.46, d: 0.29, h: 0.36, lid: 0.17 };
+function chestAt(b, x, z, y, th, { open = false, trap = false, a = 1 } = {}) {
+  const wood = th.door ?? [0.5, 0.33, 0.17], band = trap ? [0.75, 0.2, 0.18] : (th.wall ?? [0.44, 0.42, 0.4]).map((v) => v * 0.6), { w, d, h, lid } = CHEST;
+  box(b, [x - w, y, z - d], [x + w, y + h, z + d], wood, a);
+  for (const s of [-1, 1]) box(b, [x + s * w * 0.6 - 0.05, y, z - d - 0.012], [x + s * w * 0.6 + 0.05, y + h + 0.012, z + d + 0.012], band, a);
+  if (open) {
+    box(b, [x - w + 0.05, y + h, z - d + 0.05], [x + w - 0.05, y + h + 0.016, z + d - 0.05], [0.1, 0.07, 0.05], a);       // the dark inside
+    box(b, [x - w, y + h, z - d - lid], [x + w, y + h + d * 1.7, z - d], wood.map((v) => v * 0.85), a);
+    for (const s of [-1, 1]) box(b, [x + s * w * 0.6 - 0.05, y + h, z - d - lid - 0.012], [x + s * w * 0.6 + 0.05, y + h + d * 1.7 + 0.012, z - d + 0.012], band, a);
+    return goldAt(b, x, z + 0.02, y + h + 0.016, 0.72);
+  }
+  box(b, [x - w, y + h + 0.02, z - d], [x + w, y + h + lid * 0.65, z + d], wood.map((v) => v * 1.1), a);
+  box(b, [x - w, y + h + lid * 0.65, z - d * 0.7], [x + w, y + h + lid, z + d * 0.7], wood.map((v) => v * 1.18), a);
+  for (const s of [-1, 1]) box(b, [x + s * w * 0.6 - 0.05, y + h + 0.02, z - d * 0.72], [x + s * w * 0.6 + 0.05, y + h + lid + 0.012, z + d * 0.72], band, a);
+  box(b, [x - 0.07, y + h - 0.1, z + d], [x + 0.07, y + h + 0.06, z + d + 0.04], [0.8, 0.68, 0.3], a);       // the lock
+}
+// Things lying on the ground with no model: a tied sack and a small bundle beside the middle of the cell (PILE_AT from it), so they show beside whoever stands there.
+export const PILE_AT = [0.66, 0.38];       // toward a corner of the hex, where there is most room outside a creature's base
+function pileAt(b, x, z, y, th) {
+  const wood = th.door ?? [0.5, 0.33, 0.17], cloth = [0.72, 0.62, 0.44].map((v, i) => (v * 2 + wood[i]) / 3), tie = wood.map((v) => v * 0.55), px = x + PILE_AT[0], pz = z + PILE_AT[1];
+  box(b, [px - 0.1, y, pz - 0.4], [px + 0.14, y + 0.15, pz - 0.18], wood);       // the bundle behind the sack, a strap across it
+  box(b, [px - 0.02, y, pz - 0.412], [px + 0.06, y + 0.162, pz - 0.168], tie);
+  b.lathe(px, pz, y, [[0.13, 0], [0.2, 0.1], [0.17, 0.24], [0.06, 0.34]], 8, 0.2, (i) => shade(cloth, [0.8, 1, 1.12][i] ?? 1));
+  b.lathe(px, pz, y, [[0.06, 0.34], [0.07, 0.36], [0.055, 0.38]], 8, 0.2, () => shade(tie, 1));
+  b.lathe(px, pz, y, [[0.055, 0.38], [0.11, 0.46], [0, 0.44]], 8, 0.2, () => shade(cloth, 1.08));
 }
 export const outlineSig = (map) => map.objects.filter((o) => o.outlined).map((o) => `${o.id}:${o.outlined.colour}`).join();
 
@@ -1166,8 +1205,10 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
         for (const h of deckCells(map, o, objectDef(o).deck)) { const p = G.toWorld(h); b.flatHex(p.x, p.z, y, 0, 0.86, [0.45, 0.3, 0.16, 0.9]); b.flatHex(p.x, p.z, y + 0.004, 0.72, 0.86, [0.24, 0.15, 0.08, 1]); }
         continue;
       }
-      if (showsGold(o)) goldAt(b, w.x + 0.2, w.z + 0.16, y);       // beside the chest's post
       const trap = !!objectDef(o)?.triggers?.some((t) => t.effects), c = trap ? [0.75, 0.2, 0.18] : [0.8, 0.68, 0.3];
+      // #2416: a chest and a pile look like what they are; everything else keeps its marker.
+      if (isChest(o)) { chestAt(b, w.x, w.z, y, th, { open: showsGold(o), trap, a: unseen ? 0.45 : 1 }); continue; }
+      if (objectDef(o)?.kind === 'pile') { pileAt(b, w.x, w.z, y, th); continue; }
       b.flatHex(w.x, w.z, y, 0.34, 0.5, [...c, unseen ? 0.45 : 1]);
       if (o.def === 'pit-trap' && o.state === 'open') b.flatHex(w.x, w.z, y + 0.005, 0, 0.6, [0.05, 0.05, 0.06, 1]);
       if (objectBlocks(o, 'move') || o.def === 'lever') b.lathe(w.x, w.z, y, [[0.12, 0], [0.12, o.def === 'lever' ? 0.7 : 1.1], [0, o.def === 'lever' ? 0.8 : 1.2]], 6, 0, () => [...c, 1]);
