@@ -50,6 +50,16 @@ export const RESTED = 'Arrives rested: full hit points and spell slots.';
 export const sameWords = (o) => (o.same ?? []).map((h) => `This table already has a hero named ${h.name}: ${h.player ? `${h.player} plays it` : 'nobody plays it yet'}.`);
 // What a row of the report says. The server's count of what is played by hand is worded for many: "1 is", not "1 are" (#2409).
 export const detailWords = (d) => (d.key === 'tiers' ? String(d.detail).replace(/\b1 are for\b/, '1 is for').replace(/\b1 need some\b/, '1 needs some').replace(/\b1 features and magic items\b/, '1 feature or magic item') : d.detail);
+// A name to tell an arriving hero from one here already (#2409): "Brenna 2", or the first number free. `taken`: the names of the heroes here. A sheet's name has 40 letters at most.
+export function freeHeroName(name, taken = []) {
+  const used = new Set(taken.map((n) => String(n).toLowerCase()));
+  for (let n = 2; ; n++) { const out = `${name.slice(0, 39 - String(n).length)} ${n}`; if (!used.has(out.toLowerCase())) return out; }
+}
+// The action that gives the hero just let in the DM's name for it, or null while it is not here yet. A hero's name is on its sheet. `had`: the ids of the heroes before.
+export function renameNew({ userId, name, had }, heroes) {
+  const e = heroes.find((x) => x.owner === userId && !had.has(x.id));
+  return e?.sheet ? { type: 'setSheet', actor: e.id, sheet: { ...structuredClone(e.sheet), name } } : null;
+}
 // The report in the order the screen shows it: customs, what must be decided, homebrew pieces, the rest.
 export function reviewRows(report = []) {
   const customs = report.filter((d) => d.kind === 'customs');
@@ -157,7 +167,8 @@ const reading = (r) => (r ? el('details', { class: 'rc-reading' }, el('summary',
 const row = (d, ...more) => el('li', { class: 'rc-row', 'data-key': d.key }, el('b', { text: d.what }), el('p', { text: detailWords(d) }), ...more);
 
 // `getT()` is the transport in use; `levelControl()` is the app's own "the adventure's levels" control. Returns what app.js calls.
-export function initReviewChar({ getT, levelControl = () => null, toast = () => {} }) {
+// `heroes()`: the table's heroes, as the DM is sent them. `rename(action)` sends it: 'busy' while beats play, to be tried again.
+export function initReviewChar({ getT, levelControl = () => null, toast = () => {}, heroes = () => [], rename = () => false }) {
   const overlay = (id, label) => { const box = el('div', { id, class: 'rc-overlay', hidden: true }, el('div', { class: 'rc-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': label, tabindex: '-1' })); document.body.append(box); return box; };
   const picker = overlay('rc-pick', 'Choose a character'), review = overlay('rc-review', 'Review a character'), outcome = overlay('rc-outcome', 'Your character');
   const card = (box) => box.firstChild;
@@ -230,6 +241,13 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
   let open = null, error = '', drawn = '', answered = 0;      // `answered`: when the DM last pressed Accept or Decline, so only an error that answers it is shown here
   const answer = (msg) => { answered = Date.now(); getT().offerResult(msg); };
   const offers = () => getT()?.lobby?.offers ?? [];
+  let naming = null, later = null;      // the name to give the hero whose Accept was sent, until it is here
+  function updated() {
+    clearTimeout(later);
+    const action = naming && renameNew(naming, heroes());
+    if (!action) return;
+    if (rename(action) === 'busy') later = setTimeout(updated, 400); else naming = null;
+  }
   const stateFor = (o) => { const s = carried(state.get(o.userId), o); state.set(o.userId, s); return s; };
   const radios = (s, d, options, dflt, onpick) => el('div', { class: 'rc-choices', role: 'radiogroup', 'aria-label': d.what }, ...options.map(([v, words]) => el('label', {},
     el('input', { type: 'radio', name: `rc-${d.key}`, value: v, checked: (s.choices[d.key] ?? dflt) === v, onchange: () => { s.choices[d.key] = v; onpick(); } }), el('span', { text: words }))));
@@ -277,7 +295,14 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     const no = el('button', { type: 'button', class: 'quiet', id: 'rc-decline', text: 'Decline' });
     // One press: both wait for the table's answer (and come back if none comes).
     const press = (msg) => { error = ''; yes.disabled = no.disabled = true; answer(msg); setTimeout(() => { no.disabled = false; gate(); }, 3000); };
-    yes.onclick = () => press({ ...acceptMessage(o.userId, o.report, s, s.note), file: o.file });
+    // A name already here (#2409): another is offered, which the DM may change, or clear to keep the file's.
+    const suggested = o.same?.length ? freeHeroName(o.name, heroes().map((e) => e.name)) : '';
+    const newName = suggested ? el('input', { type: 'text', id: 'rc-name', maxLength: 40, value: s.name ?? suggested, autocomplete: 'off', oninput: () => { s.name = newName.value; } }) : null;
+    yes.onclick = () => {
+      const name = newName?.value.trim();
+      naming = name && name !== o.name ? { userId: o.userId, name, had: new Set(heroes().map((e) => e.id)) } : null;
+      press({ ...acceptMessage(o.userId, o.report, s, s.note), file: o.file });
+    };
     no.onclick = () => press({ userId: o.userId, file: o.file, ok: false, ...(s.note.trim() && { note: s.note.trim() }) });
     const model = offerMeter(o), meter = model && el('section', { id: 'rc-meter', class: 'lm' }, el('h3', { text: 'Levels' }));
     model?.then((m) => meter.append(...drawModel(el, m))).catch(() => {});       // anything wrong leaves the heading alone, not the review
@@ -293,6 +318,7 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
         : el('label', { class: 'rc-tick' }, el('input', { type: 'checkbox', 'data-key': g.key, checked: g.table, onchange: (ev) => { error = ''; ev.target.disabled = true; answer({ userId: o.userId, file: o.file, trust: { key: g.key, on: ev.target.checked } }); } }), el('span', { text: signerWords(g) }))))) : null,
       el('p', { class: 'note', id: 'rc-rested', text: RESTED }),
       o.same?.length ? el('div', { id: 'rc-same', class: 'rc-warn' }, ...sameWords(o).map((t) => el('p', { text: t }))) : null,
+      newName ? el('label', { class: 'rc-note' }, el('span', { text: 'Name here, to tell them apart (clear it to keep the same)' }), newName) : null,
       why,
       customs.length ? el('section', { id: 'rc-customs', class: 'rc-banner' }, el('h3', { text: `Customs: ${customs.map((d) => d.what.toLowerCase()).join(' and ')}` }), el('ul', { class: 'rc-rows' }, ...customs.map(customsRow))) : null,
       meter,
@@ -312,7 +338,7 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
   }
 
   return {
-    pick, send, result, drawMine,
+    pick, send, result, drawMine, updated,
     // My offer while the DM has not answered, for the in-game line ('' when the name is not known).
     waiting: () => (mine?.status === 'waiting' ? { name: mine.name, report: mine.report } : null),
     ownReport: () => ownList(),
@@ -324,12 +350,12 @@ export function initReviewChar({ getT, levelControl = () => null, toast = () => 
     },
     // The server refused something while an offer or a review was in hand: say it there. True when it was said.
     refused(text) {
-      if (open && Date.now() - answered < 5000) { answered = 0; error = String(text); drawReview(); return true; }
+      if (open && Date.now() - answered < 5000) { answered = 0; naming = null; error = String(text); drawReview(); return true; }
       // What was offered before still stands, under its own name. A player already at the table is not on the waiting card, so the app's own notice says it (false).
       if (inFlight) { problem = String(text); inFlight = false; sent = null; drawMine(); return !document.getElementById('lobby').hidden; }
       return false;
     },
     // Another table, or back to the lobby: nothing of the last one is kept.
-    reset() { mine = sent = null; inFlight = false; problem = error = drawn = ''; answered = 0; open = null; state.clear(); picker.hidden = review.hidden = outcome.hidden = true; document.getElementById('lobby-offer')?.replaceChildren(); },
+    reset() { naming = null; clearTimeout(later); mine = sent = null; inFlight = false; problem = error = drawn = ''; answered = 0; open = null; state.clear(); picker.hidden = review.hidden = outcome.hidden = true; document.getElementById('lobby-offer')?.replaceChildren(); },
   };
 }
