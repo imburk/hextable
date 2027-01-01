@@ -1187,8 +1187,10 @@ function words(ev) {
       const result = ev.wall ? wallResult(ev) : ev.crit ? 'Critical hit!' : ev.hit ? 'Hit.' : typeof ev.ward === 'string' && ev.ward ? `Miss: ${ev.ward} turned it.` : 'Miss.';       // #1910: `ward` is the reaction that raised the Armor Class above a roll that had hit (the engine sets it, the view sends it with that reaction)       // #981: an attack at a wall has no `target`
       // A monster's roll stays behind the DM's screen: players get the outcome only.
       if (!ev.rolls) return [`${how}${foeHow(ev)}. ${result}`];       // #2355
-      const dice = ev.rolls.length > 1 ? `${ev.rolls.join(' / ')} with ${ev.mode === 'adv' ? 'Advantage' : 'Disadvantage'} (${ev.why.join(', ')})` : `${ev.nat}`;
-      return [`${how}: ${dice} → ${ev.total}${ev.ac === undefined ? '' : ` vs AC ${ev.ac}`}. ${result}`];
+      // #2413: the die, then the total, in words that cannot be read as a change of Hit Points.
+      const nat = ev.nat === 20 || ev.nat === 1 ? `a natural ${ev.nat}` : `${ev.nat}`;
+      const dice = ev.rolls.length > 1 ? `${ev.rolls.join(' and ')} with ${ev.mode === 'adv' ? 'Advantage' : 'Disadvantage'} (${ev.why.join(', ')}), keeps ${nat}` : nat;
+      return [`${how}: rolls ${dice}, ${ev.total} in all${ev.ac === undefined ? '' : ` vs AC ${ev.ac}`}. ${result}`];
     }
     case 'damage': return [`${n(ev.target)} takes ${ev.amount} ${ev.dtype} damage${ev.note ? ` (${ev.note})` : ''}.`, 'bad'];
     case 'heal': return [`${n(ev.target)} regains ${ev.amount} Hit Points.`, 'good'];
@@ -2756,6 +2758,7 @@ function refresh() {
   keyMark = keepMark(keyMark, { lit: walkPool(), aim: aimKey(mode), turn: turnKeyNow(), sel: selId });       // #1856: with a melee attack armed the foes that need a walk are marked by V too
   if (keyMark && hint && e && !friendUi && !walkShow) hint = `${hint}. ${walkMarkLine(e, keyMark.id) ?? markWords({ ...markInfo(e, keyMark.id), taken: keyMark.taken, touch: fingerNow() })}`;
   const step = FS.see(S, { on: T.solo && !T.readOnly && !ED.on, mine: endsTurn() }), tip = step && (!hint || tapUi) && mode === MOVE && !owedUi && !S.prompt && !S.pending && !llBlocked() && !(S.conclusion && S.conclusion.published !== true) && !(MILL.on() && step !== 'turn') ? stepNow(step) : '';       // #2109: a first-steps line, under the hint or alone; not while a fight's rewards wait (their button stands there), and in the guided mill the goal says where to go: only the turn's line is said
+  if (hint) hint = gridWords(hint, gridOf(S.map));       // #2413: whatever the bar says of a "hex" says "square" on squares
   firstTip(tip);
   $('hint').hidden = !hint || questionUp(); if (tip && !questionUp()) $('hint').hidden = false; $('hint-text').textContent = hint; $('hint-text').hidden = !hint; $('hint-go').hidden = true;       // #1837: while the reaction question waits the aim's bar is put away; the aim stays and the bar is back when it is answered
   { const t = $('hint-tap'), sk = liveStrike(S.entities[selId]);       // #1388: the strike beside an armed cantrip; #1910: as the hero holds now, not as it did when the cantrip was armed
@@ -2783,7 +2786,7 @@ function refresh() {
   { const b = $('cam-party'), lead = GM.leaderFor(S, selId, mine), why = GM.groupWhy(S, lead);       // #1761: the control for walking the party together
     if (mode.kind === 'party' && (why || !S.entities[mode.id])) { mode = MOVE; refresh(); return; }
     b.hidden = ED.on || !!S.encounter || !lead; b.classList.toggle('off', !!why); b.setAttribute('aria-pressed', String(mode.kind === 'party'));
-    b.title = why || 'Walk the whole party to a hex'; }
+    b.title = why || gridWords('Walk the whole party to a hex', gridOf(S.map)); b.setAttribute('aria-label', gridWords('Move the party: tap a hex to walk everyone there', gridOf(S.map))); }
   if (FM.isOpen()) hl.move = [...(hl.move ?? []), ...FM.ghosts()];     // the places being chosen, as faint cells on the map
   { const w = ED.on ? [] : [...WT.marks(), ...OS.marks()]; if (w.length) hl.area = [...(hl.area ?? []), ...w]; }      // the cells the DM chose for the water
   if (!ED.on && mode.kind !== 'fly') { if (WT.picking()) R.onDrag = WT.drag; else if (R.onDrag === WT.drag) R.onDrag = null; }
@@ -3692,7 +3695,7 @@ R.onTap = (raw0) => {
     const on = S.map.levels.length > 1 && tapped.pos ? levelOfPos(S.map, tapped.pos) : null, where = on ? ` On ${on.words}.` : '';       // #1792: on a map of several levels, a creature picked says which it is on
     if (sheet) sheetAsk = { id: tapped.id, at: Date.now() };
     if (dmStrikeShown) return void ($('toast').hidden = true);       // #2254: the bar offers the hero's attack on this foe: nothing says "Selected ... Tap a hex to move" of it
-    toast(`${same ? `${name(tapped.id)} is selected.` : `Selected ${name(tapped.id)}.`}${where}${mine(tapped) ? ' Tap a hex to move.' : ''}${sheet ? ' Tap again for the sheet.' : ''}`, true, sheet ? 3000 : 1600);       // #1724: a tap that only selects says so
+    toast(`${same ? `${name(tapped.id)} is selected.` : `Selected ${name(tapped.id)}.`}${where}${mine(tapped) ? gridWords(' Tap a hex to move.', gridOf(S.map)) : ''}${sheet ? ' Tap again for the sheet.' : ''}`, true, sheet ? 3000 : 1600);       // #1724: a tap that only selects says so
     return;
   }
   const to = stray ?? hex;
@@ -3707,7 +3710,7 @@ R.onTap = (raw0) => {
         return spot ? act({ type: 'move', actor: e.id, to: spot.h }) : toast(`${e.name} can't reach that ${atRow(e, row)}.`);
       } }
     // #1741: a tap on the space the creature already stands in is no move ("Can't get there"): it says so.
-    if (!aloft(S, e) && (to.z ?? e.pos.z ?? 0) === (e.pos.z ?? 0) && to.q === e.pos.q && to.r === e.pos.r) return toast(`${shownName(S, e)} is already there. Tap a hex to move.`, true);
+    if (!aloft(S, e) && (to.z ?? e.pos.z ?? 0) === (e.pos.z ?? 0) && to.q === e.pos.q && to.r === e.pos.r) return toast(`${shownName(S, e)} is already there. ${gridWords('Tap a hex to move.', gridOf(S.map))}`, true);
     // #1724: a way down with no ladder, or a step onto a pit that is open, asks first (tap the same hex again); a flyer or a swimmer does not fall
     const ask = aloft(S, e) ? null : tapAsk(S, e, to, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, to);
     const theirs = playedByOther(e) ? `${playerName(e) || 'Another player'} plays ${shownName(S, e)}.` : '';       // #1809: a hero another person plays is moved on the second tap
@@ -3989,7 +3992,7 @@ function partyTap(asked, hex, at) {
   if (!lead) return;
   if (!hex) return toast(pastWords(lead, at) || TAP_WORDS.void, true, 3200);
   const to = { q: hex.q, r: hex.r, z: hex.z ?? lead.pos.z ?? 0 };
-  if (!aloft(S, lead) && (to.z === (lead.pos.z ?? 0)) && to.q === lead.pos.q && to.r === lead.pos.r) return toast(`${shownName(S, lead)} is already there. Tap another hex.`, true);
+  if (!aloft(S, lead) && (to.z === (lead.pos.z ?? 0)) && to.q === lead.pos.q && to.r === lead.pos.r) return toast(`${shownName(S, lead)} is already there. ${gridWords('Tap another hex.', gridOf(S.map))}`, true);
   const p = GM.plan(S, lead, to, { role: T.you.role, userId: T.you.userId }, ASKS.asked);
   if (p.why) return toast(p.why, true, 4500);       // the engine's own words; nothing was sent, the walk stays armed
   const ask = aloft(S, lead) ? null : tapAsk(S, lead, to, () => moveOptions(previewState(S, lead), lead));

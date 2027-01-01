@@ -8,6 +8,8 @@
 // Hosted, nothing here is sent to players: the module goes up by the route a DM's own file takes (startflow.js `deliverHostModule`), and only the opening's read-aloud text is said, by the DM, as Read aloud does.
 //
 // The top half is pure (millstart.test.js).
+import { gridWords } from './tablecontrols.js';
+import { gridOf } from './shared/grid.js';
 import { fallen, up } from './shared/engine.js';
 import { regionAt, under } from './shared/space.js';
 import { encounterState, handoutSteps, sayActions, stagedFight } from './adventurepanel.js';
@@ -94,7 +96,7 @@ export function cardOf(s, data, { retry = true } = {}) {
   const rest = hurt(s) && !down(s).length ? [{ do: 'rest', label: 'Rest for the night first', quiet: true }] : [];
   switch (step) {
     case 'gate': if (beaten(s, GOBLINS)) return card('The cellar is still to do', { text: 'The loft is yours, but something is still eating the grain below.', buttons: [{ do: 'cellar', label: 'Go down to the cellar' }, { do: 'close', label: 'Not yet', quiet: true }] });
-      return card(TITLE, { aloud: aloud('scenes', 'gate'), text: 'Tap a hex to walk; the others follow. This card comes back when you tap the goal at the top.', buttons: [{ do: 'cellar', label: 'Go down to the cellar' }, { do: 'close', label: 'Look around first', quiet: true }] });
+      return card(TITLE, { aloud: aloud('scenes', 'gate'), text: gridWords('Tap a hex to walk; the others follow. This card comes back when you tap the goal at the top.', gridOf(s.map)), buttons: [{ do: 'cellar', label: 'Go down to the cellar' }, { do: 'close', label: 'Look around first', quiet: true }] });
     case 'rats': return card('The cellar', { aloud: aloud('notes', 'n-cellar'), text: `${NUMBERS[encounterState(s, ALIAS, RATS).alive] ?? 'The'} giant rats rush at you out of the dark.`, buttons: [{ do: 'rats', label: 'Fight the rats' }] });
     case 'search': return card('The cellar is quiet', { text: 'The rats are dead, but the water is still pouring in. Somebody opened the sluice. Something pale is wedged under the ladder.', buttons: [{ do: 'search', label: 'Search under the ladder' }] });
     case 'back': return card('Who flooded the cellar?', { text: 'The rats are dead, but the water is still pouring in. You have not searched the cellar yet.', buttons: [{ do: 'cellar', label: 'Go down to the cellar' }, { do: 'close', label: 'Not yet', quiet: true }] });

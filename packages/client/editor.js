@@ -474,7 +474,7 @@ export class Editor {
       if (pw) { this.props = null; $('ed-form').innerHTML = ''; this.wtile = null; this.panel = pw.id; return this.refresh(); }
       const t = l.tiles[Gr.col(h)];
       if (t?.t === 'water' || t?.overgrown === true) { this.props = null; $('ed-form').innerHTML = ''; this.wtile = { level: l.id, q: h.q, r: h.r }; return this.refresh(); }     // a water tile has a Depth of its own to change; an overgrown one (Plant Growth) can be cleared
-      return this.toast('There is no door or thing on that hex.', true);
+      return this.toast(this.say('There is no door or thing on that hex.'), true);
     }
     this.wtile = null;
     const o = found.find((x) => x.id === P?.id) ? found[(found.findIndex((x) => x.id === P.id) + 1) % found.length] : found[0];   // tapping again on a crowded hex steps through what is there
