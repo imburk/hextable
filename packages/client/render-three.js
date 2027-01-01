@@ -18,7 +18,7 @@ import { barriers, objectBlocks, objectDef, objectSegment } from './shared/walls
 import { tileAlongRay, namesUnder, floorHit, rayMeets, isBody, bodyPick } from './tilepick.js';       // #1881: namesUnder
 import { fitCamera, ZOOM, USUAL, zoomedBy, ownZoom, bodyBox, bodyInView, inView as pointInView } from './nexttarget.js';       // #1823
 import { buildings, insideOf, levelOfPos, markBuildings, riseOf, roomLook } from './floors.js';
-import { cheapFx, chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, shadowLevels } from './governor.js';
+import { cheapFx, chooseLights, chooseModelled, createGovernor, fadeStep, lightCap, modelCap, modelRank, shadowLevels } from './governor.js';
 // B6: the land, cliff, sea and sky of a map's backdrop (grounds.js) are loaded the first time a map has one, so a page with no backdrop never fetches them.
 let GD = null;
 // #2111: the shapes of creatures with no model (figures.js, bodyplans.js) are loaded the first time a table has a creature with a stat block; until then it is a pawn.
@@ -718,14 +718,14 @@ export class ThreeRenderer {
   #drawThings() {
     if (this.things?.draw((p) => { const d = this.doors.get(p.id); return d?.tw ? tweenAt(d.tw, this.now).v : d ? d.v : p.v; })) this.dirty = true;
   }
-  // The creatures that may be drawn as models now: the nearest to the camera's focus, at most `modelCap` (12 on a phone, 40 on a desktop, half at the governor's last step).
+  // The creatures that may be drawn as models now: the one whose turn it is, then the heroes, then the nearest to the camera's focus (`modelRank`), at most `modelCap` (12 on a phone, 40 on a desktop, half at the governor's last step).
   // The rest are pawns. A creature that has a model is treated as nearer than it is, so none flickers at the edge. Returns true when the set changed.
   #recap() {
     const S = this.state, cap = modelCap(this.phone, this.gov?.level), items = [];
     if (S) for (const e of Object.values(S.entities)) {
       if (!this.#choice(e)) continue;
       const p = spot(S.map, e, e.pos);
-      items.push({ id: e.id, dist: Math.hypot(p.x - this.cam.x, p.z - this.cam.z) });
+      items.push({ id: e.id, rank: modelRank(S, e), dist: Math.hypot(p.x - this.cam.x, p.z - this.cam.z) });
     }
     const next = chooseModelled(items, cap, this.capSet);
     const same = next.size === this.capSet.size && [...next].every((id) => this.capSet.has(id));

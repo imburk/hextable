@@ -86,14 +86,22 @@ export function shadowLevels(dpr, { shadows = 'auto', phone = false, half = fals
 export const MODEL_CAP = Object.freeze({ phone: 12, desktop: 40 });
 export const modelCap = (phone, level) => Math.floor((phone ? MODEL_CAP.phone : MODEL_CAP.desktop) / (level?.half ? 2 : 1));
 
-// Which creatures are drawn as models: `items` are { id, dist } (the creatures that have a model to be drawn with, and how far each is from the camera's focus), `cap` the most,
+// Which creatures are drawn as models: `items` are { id, dist, rank } (the creatures that have a model to be drawn with, and how far each is from the camera's focus), `cap` the most,
 // `held` the set of ids that have one now. The nearest `cap` win. A creature that has one now is treated as 15 % nearer (`keep`), so two creatures at the edge of the cap do not trade
 // places with every small turn of the camera: one must be clearly nearer to take the place. Returns the set of ids; never more than `cap`.
+// `rank` goes before distance, the lower first (#2418, `modelRank`): the creature whose turn it is and the heroes are the last to lose their models, wherever the camera looks. None given: 0.
 export function chooseModelled(items, cap, held = new Set(), keep = 0.85) {
   if (items.length <= cap) return new Set(items.map((x) => x.id));
-  const rank = items.map((x) => ({ id: x.id, d: held.has(x.id) ? x.dist * keep : x.dist })).sort((a, b) => a.d - b.d || (a.id < b.id ? -1 : 1));
+  const rank = items.map((x) => ({ id: x.id, r: x.rank ?? 0, d: held.has(x.id) ? x.dist * keep : x.dist })).sort((a, b) => a.r - b.r || a.d - b.d || (a.id < b.id ? -1 : 1));
   return new Set(rank.slice(0, Math.max(0, cap)).map((x) => x.id));
 }
+
+// The `rank` of a creature for a place as a model: 0 the creature whose turn it is, 1 a hero who lives, 2 every other. Pure.
+export const modelRank = (state, e) => {
+  const enc = state?.encounter;
+  if (enc && !enc.between && enc.order?.[enc.turn]?.id === e.id) return 0;
+  return e.kind === 'pc' && !e.dead ? 1 : 2;
+};
 
 // How many real lights the terrain shader may take at most (docs/specs/sight.md, S8b, Decision 3): 4 on a desktop or tablet, 2 on a phone, none at the governor's last step (`half`, which also halves the
 // model cap) and none when the player has turned them off (`on` false). They are given up before any pixel ratio is: only the shader's loop is, the baked light stays.

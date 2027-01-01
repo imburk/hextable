@@ -564,7 +564,8 @@ seconds, and back up when it stays under 14 ms for 10 seconds.
 4. Particles in spell and trap effects, halved.
 5. Animation of creatures off screen or far away, at a lower rate or paused.
 6. Decor: tree and prop density outdoors.
-7. Models, beyond the nearest twelve creatures, replaced by pawns.
+7. Models, beyond the nearest twelve creatures, replaced by pawns. The creature whose turn it is goes last and
+   the living heroes just before it, wherever the camera looks (#2418, build notes below).
 
 Never cut: labels and health bars, highlights, the grid in a fight, the arena
 edge, the light and memory shading (they are rules information), and the
@@ -1039,3 +1040,13 @@ Presentation only; nothing here changes the rules or what is sent.
 - **A chest with no model** is a small box with a lid and two bands, about 3 ft by 2, in the theme's door wood and wall grey (a trapped one has red bands); open or broken open, the lid stands up and the heap of gold lies in it (`chestAt`, `isChest`, three-build.js). A chest with a table's model has no heap (`model-packs.md`).
 - **A pile of items** is a tied sack and a small bundle toward a corner of its cell (`PILE_AT`), so it shows beside a creature that stands there. Every other thing keeps its marker.
 - **A lying creature, Medium or smaller,** stays inside its own space (`laidIn`): the longest line of its shape across the floor is centred on the cell; longer than the cell is across its flats, it is turned toward a corner, and longer than that too, shrunk to fit. Pawns and shapes go by their vertices, a model by its vertices as its fall leaves them (`Puppet.points`, looked at again only when the pose moves on). The label, shadow and the model's base stay on the cell; the picture of it seen through a wall and the body a spell of the dead picks go where it lies. The weight of it follows the fall, so there is no jump.
+
+## Build notes: who keeps a model (#2418)
+
+From the play test V170: on a DM's phone a hero stood as a plain pawn for many turns. Measured on the starter valley (ten creatures, nine with a model in the theme), solo, Chromium with software GL:
+
+- **The governor's last step** is the cause of the small cap. At 390x844 the governor, which starts a phone on step 1, was on its last step (`half`) by 10 s (median frame 100 ms): the cap is 6, not 12. At 1280x800 it got there by 25 s, cap 20, which no fight of ten reaches. A real phone draws faster than software GL; which step one is on was not measured.
+- **Distance from the camera's focus** then chose the six. With the camera on the party all four heroes were models; with it on the farthest foe (as it is on a foe's turn) the wizard, 20 units off, was a pawn. More foes push more heroes out.
+- No other cause was found: the cap of 12 was never reached, and a theme model is not freed while its creature is on the map (`modelBudget` is the table's pack only).
+
+So the places go by rank, then distance (`modelRank`, `chooseModelled`, governor.js): the creature whose turn it is, then the living heroes, then everyone else, dead heroes included. The cap itself is as it was. More heroes than the cap (a halved cap of 6 and seven heroes) leaves the farthest of them pawns.
