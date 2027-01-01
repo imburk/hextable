@@ -244,8 +244,8 @@ gains `items: { key: index }`, made from that player's own view: what the party'
   homebrew weapon no (`view-events.js`, `weaponTold`). The client reads a stat block's weapon from the attack's name (`weaponNamed`): a Skeleton's `Shortbow` plays `Bow`, and nothing more is sent for it.
 - **The sheet.** A model's line gains `attacks` (merged), `moves` (an index in `rigs`) and `phone`, each only when there is one. A player's `attacks` has the rules' own weapons, `unarmed-strike` and what the party carries, so a
   line for a homebrew weapon only a foe holds is not told. `phoneItem` travels as `items['*']`, so the `models` frame needs no new key; it is there when a creature whose hands are told carries a weapon.
-- **Drawing.** `strikeOf` (modelpack.js): a model with none of the three keys plays `shoot` or `attack` as before. On a PC the weapon's line, else the closest move by `ATTACK_MOVES`, else `attack`. A phone plays `phone.attack` or `attack`,
-  near and far, puts `items['*']` in a hand for any weapon, and never asks for a `moves` file. A PC asks for `moves` after the model is drawn; until it has come the closest clip of the model's own plays.
+- **Drawing.** `strikeOf` (modelpack.js): a model with none of the three keys plays `shoot` or `attack` as before. On a PC the weapon's line, else the closest move by `ATTACK_MOVES`, else `attack`. A phone reads no line of `attacks`: an attack at a far target (more than one space away) is the model's `shoot` beat (its `shoot` clip, else `attack`) with what flies for it, as on a model
+  with none of these keys, and `phone.attack` does not decide it; a near one plays `phone.attack`, else `attack` (#2424). It puts `items['*']` in a hand for any weapon and never asks for a `moves` file. A PC asks for `moves` after the model is drawn; until it has come the closest clip of the model's own plays.
 - **The checker** lists, for each figure, the moves its lines ask for that it lacks and what plays instead, and a `phone.attack` that is not in its main file.
 
 ### Named actions (#2423)
@@ -253,7 +253,7 @@ gains `items: { key: index }`, made from that player's own view: what the party'
 - **The line.** `"actions": { "claw": "Claw", "poison-breath": "Breath" }` on a model. The key is the action's id in the stat block. The checker **warns**, and never refuses, where no creature that `byId` gives the model
   has that id (`actionWarnings`; a model that serves a homebrew creature, or none by `byId`, is not judged), and lists the clips its lines ask for that the figure lacks.
 - **The order** (`strikeOf`): for an attack, the line of `attacks` for the weapon it names, then `actions`, then the `'*'` of `attacks` (for an attack that names no weapon), then as without lines. A clip the figure lacks is
-  replaced by the closest move (`ATTACK_MOVES`); where there is none the line is passed over. A phone plays `phone.attack` or its `attack` clip, as for `attacks`.
+  replaced by the closest move (`ATTACK_MOVES`); where there is none the line is passed over. On a phone no line of `actions` picks the clip either: an attack is as for `attacks` (far: `shoot`; near: `phone.attack`, else `attack`), and an `act` plays `phone.attack`, else `attack`.
 - **Which events carry an action to a player.** Two, and both by its **name**, never its id: `attack` (`actor`, `target`, `name`), one for each attack roll of an action; and `act` (`actor`, `name`, `hexes`, `targets`), for an
   action whose first step is no attack roll (a breath, a gaze, a Constrict). An event of a creature the party does not know of is not sent at all, so nothing plays; `legendary` names the option and the `attack` or `act` that
   follows plays it; `std` (Multiattack) plays nothing. No engine or view change was made. The client reads the id from the name on every screen, the DM's too (`actionNamed`: lower case, apostrophes dropped, the rest hyphens),

@@ -25,7 +25,7 @@ let GD = null;
 let FG = null;
 const blockOf = (id) => (Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[id] : Object.hasOwn(CONTENT.summons, id) ? CONTENT.summons[id] : undefined);
 import { CONTENT } from './shared/content/index.js';
-import { Models, addSheet, attackTiming, clipFor, emptyPack, fit, handShape, letGo, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel, sheetUse, usedSide, bytesOf } from './models.js';
+import { Models, addSheet, attackTiming, clipFor, emptyPack, fit, handShape, letGo, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel, sheetUse, usedSide, bytesOf, modelTop, tagRise } from './models.js';
 import { ObjectModels, objectBudget } from './objectmodels.js';       // #2213, #2220
 import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, wellsOf, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeShot, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, OPEN, OPEN_GLSL, openedAt, openSteps, hiddenCount, meetsKept, outsideStone, jitter, roofedOver, laidIn, lieOf, downed, liesInSpace, pointsOf } from './three-build.js';
 
@@ -2127,8 +2127,9 @@ export class ThreeRenderer {
         if (tag.textContent !== words) { tag.textContent = words; tag.hidden = !words; a.box = null; }
         if ((a.el.dataset.lv ?? '') !== inl) { if (inl) a.el.dataset.lv = inl; else delete a.el.dataset.lv; a.el.firstChild.dataset.lv = inl; a.box = null; }       // #2018: on a phone the level follows the name on its own line (style.css)
         if (t.corner) corner = t.corner; }
-      // A mount with a rider drawn on it is named at its foot: the space above it is the rider's.
-      const p = this.#project(C, a.x, a.y + (a.carry ? 0 : (a.lift ?? 0) + (1.95 - 1.05 * Math.min(1, (a.tiltNow ?? 0) / 0.9)) * (a.k ?? 1)), a.z);
+      // A mount with a rider drawn on it is named at its foot (on a deck, the deck's): the space above it is the rider's. A model of the table's pack has its tag by its own height (#2425).
+      const d = a.pup?.id.startsWith(TABLE) ? a.pup.def : null, top = d ? modelTop(a.pup.entry.dim, fit(a.pup.entry.dim, a.size, this.G.kind) * (d.scale ?? 1), d.height ?? 0) : null;
+      const p = this.#project(C, a.x, a.y + tagRise({ carry: a.carry, lift: a.lift ?? 0, tilt: a.tiltNow ?? 0, k: a.k ?? 1, top }), a.z);
       const buried = a.roofed && id !== this.hl.selected && a.lvl?.id !== here;       // #2210: under a floor of another level than the one in view: its label would show through
       a.at = p && !a.above && !buried ? p : null;
       a.el.style.display = a.at ? '' : 'none';

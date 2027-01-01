@@ -585,7 +585,8 @@ export function actionNamed(name) {
 // What an `attack` or `act` event plays on a model of a sheet (Decision 6, "Weapon attacks" and "Named actions"): { clip } (the name of a clip the figure has, by `has`) or { beat } ('attack'
 // or 'shoot', the model's own `clips`). `def` is the model's line of the sheet. A model with none of `attacks`, `actions`, `moves` and `phone` plays as it always did: 'shoot' at a far target,
 // else 'attack'. The order for an attack: the line of `attacks` for the weapon it names, else the line of `actions` for the action it names, else, for one that names no weapon (a stat
-// block's "Slam"), the line '*' of `attacks`, which only a model's own `attacks` may have. A phone plays one attack for all of them: `phone.attack`, else the `attack` clip.
+// block's "Slam"), the line '*' of `attacks`, which only a model's own `attacks` may have. A phone reads none of those lines: an attack at a far target is its 'shoot' beat, as on a model with
+// none of the keys (what flies is `fliesOf`'s to say), and any other is one attack for all of them: `phone.attack`, else the `attack` clip.
 // An `act` event (a breath, a save) plays only where `actions` has its line and the figure has the clip; else null, and nothing plays, as before.
 export function strikeOf(def, ev, { phone = false, far = false, has = () => false } = {}) {
   const named = own(own(def, 'actions'), actionNamed(ev?.name));
@@ -598,7 +599,7 @@ export function strikeOf(def, ev, { phone = false, far = false, has = () => fals
   }
   const plain = { beat: far ? 'shoot' : 'attack' };
   if (!isObj(def) || !(def.attacks || def.actions || def.phone || def.moves)) return plain;
-  if (phone) return onPhone();
+  if (phone) return far ? plain : onPhone();
   const said = typeof ev?.weapon === 'string' ? { weapon: ev.weapon, use: ev.use } : weaponNamed(ev?.name, far);
   const held = said ? own(def.attacks, said.weapon) : undefined;
   if (held === undefined && typeof named === 'string') { const clip = moveFor(named, has); if (clip) return { clip }; }
@@ -929,7 +930,7 @@ const NOT_WEAPON = new Set(['shield', 'torch', 'lamp', 'hooded-lantern']);
  * drawn is there at once, and never a file only a foe's weapon needs, not even when this view should hold a foe's record whole. `foes` is for the DM's own screen: every
  * creature's. Left out, it is the players' answer.
  * Weapon attacks (each key only when the pack says so, so a pack without them makes the sheet it always made): a model's `attacks` is the pack's table with the model's own lines over
- * it; `moves` is the index in `rigs` of its second file of clips (a phone never asks for it); `phone: { attack }` is the clip a phone plays. A player's `attacks` has only the lines of
+ * it; `moves` is the index in `rigs` of its second file of clips (a phone never asks for it); `phone: { attack }` is the clip a phone plays for a near attack. A player's `attacks` has only the lines of
  * the rules' own weapons, `unarmed-strike` and what the party carries, so a line for a homebrew weapon nobody in the party holds is not told. `phoneItem` is `items['*']` (the one model
  * a phone puts in a hand for any weapon), there when a creature whose hands are told carries a weapon. A model's `stances` goes as it is written, its `except` cut to the weapons above.
  * An item's line has `inUse`, the index of the shape that is in the hand while an attack with it plays, only when the pack names one: an in-use shape is in no sheet without its item.
