@@ -90,3 +90,9 @@ test('on the sheet the carrying block stands next to Speed, above the ability sc
   assert.ok(at('id="sheet-carry"') < at('class="stats"'));
   assert.equal(root.innerHTML.split('id="sheet-carry"').length, 2, 'once');
 });
+
+test('#2404: a Speed a spell has changed is the one printed, with what it is normally', () => {
+  const e = hero([]), S = table(e, {});
+  S.effects = [{ id: 'fx1', name: 'Ray of Frost', source: 'x', parts: [{ target: e.id, modifier: { on: 'speed', op: 'add', value: -10 } }] }];
+  assert.equal(speedFact(S, e), '<span id="sheet-speed">Speed 20 ft (normally 30)</span>');
+});

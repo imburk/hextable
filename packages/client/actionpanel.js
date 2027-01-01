@@ -18,11 +18,12 @@ import { attackRefusal, handsFull, isUnloaded, readiedRefusal, reloadRefusal, we
 import { handsRow, handsHtml, handsPlace, heldFirst, drawFirst, onlyFirst } from './handsrow.js';
 import { heldItems, itemName, attuneMax, attuneProblem, switchUse } from './shared/derive.js';
 import { readLoot } from './shared/rewards.js';
+import { gearThing } from './shared/market.js';
 import { LIGHTS } from './shared/content/lights.js';
 import { carriesLight } from './shared/engine/dm.js';
 import { reactionsOf, canReact, WHEN } from './shared/reactions.js';
 import { conditionName, conditionDef, untrainedGear, walksOn, incapacitatedBy } from './shared/modifiers.js';
-import { shakeParts } from './shared/durations.js';
+import { shakeParts, partsEndWords } from './shared/durations.js';
 import { SPELLS, MONSTERS, CONTENT, rollLabel } from './shared/content/index.js';
 import { lightAt } from './shared/sight.js';
 import { under, apart, waterAt, landing, STEP_MAX } from './shared/space.js';
@@ -36,7 +37,7 @@ import { noWallWhy } from './wallpick.js';
 import { featureRows as baseFeatureRows, CHIP } from './features.js';
 import { strikeChoices, slotAim, slotSub, skillBonus, isMonsterCast, monsterCast, castVia, usesLeft, leaveFeat } from './classes.js';
 import { slotChoices } from './upcast.js';
-import { shownName, blockName } from './tracker.js';
+import { shownName, blockName, wears } from './tracker.js';
 import { levelUpChip } from './levelup.js';
 import { classTitle } from './buildsheet.js';
 import { initSpellCards, spellAttrs, spellCardState } from './spellcard.js';
@@ -893,12 +894,31 @@ export function itemRows(S, e, { dm = false, mode = null } = {}) {
   for (const g of gear) if (!g.plain) g.acts.push(...hand.actsFor(g.key, g.held));
   for (const g of gear) if (g.held && !g.plain) g.note = TAKE_OFF;
   const names = [];
+  const { loose, held } = worn(S, e, also, gear);
+  names.push(...held);
   // A quantity kept in a name ("Arrow x20", and what loot put there before #2087) is read as the count; Give and Drop still take the name as it is.
-  for (const n of also) { const { name, qty } = readLoot(n), t = names.find((x) => x.id === `name:${n}`); if (t) t.count += qty; else names.push({ id: `name:${n}`, label: name, count: qty, acts: [...readyActs(S, e, n), ...hand.actsFor(n, false)], note: '' }); }
+  for (const n of loose) { const { name, qty } = readLoot(n), t = names.find((x) => x.id === `name:${n}`); if (t) t.count += qty; else names.push({ id: `name:${n}`, label: name, count: qty, acts: [...readyActs(S, e, n), ...hand.actsFor(n, false)], note: '' }); }
   // #2200: the weapons it has ready to draw (`sheet.weapons`), each with Put away; a carried name that is a weapon has Ready, first of its buttons.
   const ready = (e.sheet?.weapons ?? []).filter((id) => Object.hasOwn(CONTENT.weapons, id)).map((id) => ({ id: `weapon:${id}`, key: id, label: CONTENT.weapons[id].name,
     acts: [{ id: `putaway:${id}`, label: 'Put away', why: weaponChange(S, e, id, false)?.why ?? '', send: { type: 'equip', actor: e.id, item: id, on: false } }] }));
   return { uses, gear, also, names, ready, light: carried ? lightRow(S, e, { dm }) : null, targets: hand.targets, time: hand.time, ground: hand.ground, any: carried || ready.length > 0 || hand.ground.length > 0 };
+}
+
+// The suit worn and the Shield held are also names in `gear` (engine/characters.js `kitLeaving`): one row each while on, with no Give or Drop, so one such name is left out of the carried names
+// (a second one of the same in the pack keeps its row). A held Shield's name becomes a row of its own in `held`, "Held" with its Put away.
+const armourNamed = (name) => Object.values(CONTENT.armour).find((a) => a.name.toLowerCase() === String(name).toLowerCase())?.id ?? null;
+function worn(S, e, also, gear) {
+  const left = [...also], sheet = e.sheet, held = [];
+  if (!sheet || e.form) return { loose: left, held };
+  const take = (id) => { const i = left.findIndex((g) => gearThing(g, null, null, { named: armourNamed }).thing.item === id); if (i >= 0) left.splice(i, 1); return i >= 0; };
+  for (const g of gear) if (g.plain && g.held) take(g.pack);
+  const shield = sheet.shield === true ? 'shield' : sheet.shield;
+  if (typeof shield === 'string' && !sheet.shieldStowed && CONTENT.armour[shield] && take(shield)) {
+    const row = shieldRow(S, e);
+    held.push({ id: `held:${shield}`, label: CONTENT.armour[shield].name, sub: 'Held', count: 1, note: '',
+      acts: row ? [{ id: `shield:${shield}`, label: 'Put away', why: row.why ?? '', send: row.send }] : [] });
+  }
+  return { loose: left, held };
 }
 
 // The Ready button of a carried name that is a weapon not yet ready (none for another thing, or a weapon that is ready already).
@@ -1313,17 +1333,37 @@ const effectsOn = (S, e) => (S.effects ?? []).filter((fx) => fx.source === e.id 
 const untilText = (S, fx) => (!fx.until ? '' : fx.until.clock !== undefined ? `until ${clockText(fx.until.clock)}` : S.encounter ? `${Math.max(0, fx.until.round - S.encounter.round)} rounds left` : '');
 const CONC = 'Ends if you take damage and fail a Constitution save (DC 10 or half the damage, at most 30), cast another spell that needs Concentration, or are incapacitated.';
 
-// The small card a pill opens: { title, lines, end }. `key`: `fx:<id>`, `cond:<id>` or `dying`. `end`: the effect `mine` may end.
-export function howItEnds(S, e, key, { mine = false, dm = false } = {}) {
+// Who the engine's `endEffect` lets end it (engine/casting.js): the DM (`dm`, of a creature they run), or the player who owns its caster (`userId`; without one, `mine` says they run `e` and `e` cast it),
+// never the pace of a journey, and not a stone one is melded into (that is `unmeld`).
+function mayEnd(S, e, fx, { mine, dm, userId }) {
+  const src = S.entities[fx.source];
+  if (dm) return mine && !!src;
+  if (fx.lasts === 'until the journey ends' || fx.parts.some((p) => p.meld && !p.ended)) return false;
+  return !!src && (userId !== null ? ownerOf(S, src) === userId : mine && src.id === e.id);
+}
+// What it does to `e` where that is a number: its walking Speed, each live part that changes it.
+function speedLines(e, fx) {
+  return fx.parts.filter((p) => p.target === e.id && !p.ended && p.modifier?.on === 'speed' && typeof p.modifier.value === 'number').map(({ modifier: { op, value } }) =>
+    (op === 'add' && value ? `Speed ${Math.abs(value)} ft ${value < 0 ? 'less' : 'more'}.` : op === 'set' ? `Speed ${value} ft.` : op === 'mul' && value === 0.5 ? 'Speed halved.' : op === 'mul' && value === 2 ? 'Speed doubled.' : '')).filter(Boolean);
+}
+// When it ends, in the log's words (#2200 `partsEndWords`) where the spell itself gives no length ('special', 'instant').
+const VAGUE_LASTS = new Set(['special', 'instant', 'until its parts end']);
+function endingLines(S, fx) {
+  const vague = !fx.lasts || VAGUE_LASTS.has(fx.lasts), left = untilText(S, fx);
+  const words = left || (vague && !fx.until ? partsEndWords(S, fx, (id) => shownName(S, S.entities[id])) : '');
+  return [vague ? '' : `Lasts ${fx.lasts}.`, words ? `${words[0].toUpperCase()}${words.slice(1)}.` : ''];
+}
+// The small card a pill opens: { title, lines, end }. `key`: `fx:<id>`, `cond:<id>` or `dying`. `end`: the effect the viewer may end.
+export function howItEnds(S, e, key, { mine = false, dm = false, userId = null } = {}) {
   const [kind, id] = String(key).split(':');
   if (kind === 'fx') {
     const fx = (S.effects ?? []).find((x) => x.id === id);
     if (!fx) return null;
-    const lines = [fx.lasts ? `Lasts ${fx.lasts}.` : '', untilText(S, fx) ? `${untilText(S, fx)[0].toUpperCase()}${untilText(S, fx).slice(1)}.` : fx.until ? '' : 'Until the DM ends it.'].filter(Boolean);
+    const lines = [...speedLines(e, fx), ...endingLines(S, fx)].filter(Boolean);
     if (fx.conc) lines.unshift(`${S.entities[fx.source]?.id === e.id ? 'Concentrating' : `${S.entities[fx.source]?.name ?? 'Someone'} is concentrating`} on ${fx.name}.`, CONC);
     // The DM, on a creature the effect changes the rolls of (Heat Metal's Disadvantage, Beacon of Hope) that is not its caster, may end it on that creature alone (#1369): the spell goes on.
     const endOn = dm && fx.source !== e.id && fx.parts.some((p) => p.target === e.id && p.modifier && !p.ended) ? { effect: fx.id, target: e.id, name: e.name } : null;
-    return { title: fx.name, lines, end: mine && S.entities[fx.source] ? fx.id : null, endOn };
+    return { title: fx.name, lines, end: mayEnd(S, e, fx, { mine, dm, userId }) ? fx.id : null, endOn };
   }
   if (kind === 'dying') {
     const stable = e.cond?.stable;
@@ -1352,7 +1392,7 @@ export function statusHtml(S, e, { full = false, formLabel = '', reaction = fals
   const dying = !e.dead && e.hp <= 0 && full && (e.cond?.stable ? 'Stable' : `Dying ${e.death?.s ?? 0}✓ ${e.death?.f ?? 0}✗`);
   const conds = Object.keys(e.cond ?? {}).filter((c) => e.cond[c] && c !== 'stable');
   const plain = (e.dead ? ['Dead'] : []).map((t) => `<span>${esc(t)}</span>`).join('');
-  const lasting = effectsOn(S, e).map((fx) => {
+  const lasting = (S.effects ?? []).filter((fx) => wears(fx, e)).map((fx) => {
     const left = untilText(S, fx), label = `${esc(fx.name)}${fx.conc ? ' (C)' : ''}${left ? ` · ${esc(left.replace(' left', '').replace(/^until /, 'until '))}` : ''}`;
     return pill(`fx:${fx.id}`, label, 'fx');
   }).join('');
@@ -1665,7 +1705,7 @@ export function initActionPanel(ctx) {
       list.length ? `<span class="ap-acts">${list.map((b) => btn(b, b.why ? wid(first(list, b)) : undefined)).join('')}</span>${timeLine}${why(list)}${list.map(givePick).join('')}` : ''}${note ? `<small class="ap-why">${esc(note)}</small>` : ''}</div>`;
     const uses = it.uses.map((r) => { const on = picking?.id === r.id; return rowHtml(on ? { ...r, armed: true } : r) + (on ? picker(r, e) : ''); }).join('');
     const gear = it.gear.map((g) => carriedRow(g.key, g.label, g.sub, g.acts, g.note)).join('');
-    const names = it.names.map((n) => carriedRow(n.id, n.label, n.count > 1 ? `x${n.count}` : '', n.acts, '')).join('');
+    const names = it.names.map((n) => carriedRow(n.id, n.label, n.sub ?? (n.count > 1 ? `x${n.count}` : ''), n.acts, '')).join('');
     const ready = it.ready.map((w) => carriedRow(w.id, w.label, '', w.acts, '')).join('');
     const ground = it.ground.map((p) => `<div class="ap-row ap-gear info" data-pile="${esc(p.object)}"><span class="ap-top"><span class="ap-t">${esc(p.label)}</span>${p.unseen ? '<span class="ap-chip">Not seen by the players</span>' : ''}</span>${
       p.things.map((x) => `<span class="ap-line"><span>${esc(x.label)}</span>${btn({ ...x, label: 'Pick up' }, wid(p.things[0]))}</span>`).join('')}${p.all ? `<span class="ap-acts">${btn(p.all, wid(p.things[0]))}</span>` : ''}${timeLine}${why(p.things.slice(0, 1))}${p.make ? `<span class="ap-acts">${btn(p.make)}</span>` : ''}</div>`).join('');
@@ -1689,7 +1729,7 @@ export function initActionPanel(ctx) {
   }
 
   function renderHow(S, e) {
-    const k = howKey && howItEnds(S, e, howKey, { mine: ctx.mine(e), dm: ctx.isDM() });
+    const k = howKey && howItEnds(S, e, howKey, { mine: ctx.mine(e), dm: ctx.isDM(), userId: ctx.userId() });
     if (!k) { howKey = null; how.hidden = true; how.textContent = ''; for (const b of $('c-res').querySelectorAll('[aria-expanded="true"]')) b.setAttribute('aria-expanded', 'false'); return; }
     how.hidden = false;
     const html = `<b>${esc(k.title)}</b>${k.lines.map((l) => `<p>${esc(l)}</p>`).join('')}<span class="row">${k.end ? `<button type="button" data-end="${esc(k.end)}">End it</button>` : ''}${k.endOn ? `<button type="button" data-end-on="${esc(k.endOn.target)}" data-effect="${esc(k.endOn.effect)}">End on ${esc(k.endOn.name)}</button>` : ''}<button type="button" data-close="1">Close</button></span>`;

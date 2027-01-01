@@ -1,6 +1,7 @@
 // "Fight here" (docs/specs/travel.md, Decision 7 and "The screens"; #2177): what the chooser lists, the foes named on it, what a check on a journey found, and the action a choice sends.
 // Pure: atlas.js draws from it and sends. All of it is the DM's: it reads the DM's world and journey, which no player is sent.
 import { MONSTERS } from './shared/content/index.js';
+import { goingWith } from './shared/places.js';
 import { WORLD_LIMITS } from './shared/worldpack.js';
 import { findMonsters } from './spawnfind.js';
 
@@ -29,6 +30,30 @@ export function stepFoe(list, i, by) {
   return n === 0 ? list.filter((x, k) => k !== i) : list.map((x, k) => (k === i ? { ...x, count: n } : x));
 }
 
+// ---------- those already there ----------
+// Creatures that go only together (a mount and its rider, a master and its companion) as one group each, the one the others go with first.
+function linked(list) {
+  const of = new Map(list.map((e) => [e.id, [e]]));
+  const join = (a, b) => { const x = of.get(a), y = of.get(b); if (x && y && x !== y) for (const e of y) { x.push(e); of.set(e.id, x); } };
+  for (const e of list) { join(e.id, e.riding?.on); join(e.id, e.bond?.to); }
+  return [...new Set(list.map((e) => of.get(e.id)))].map((g) => {
+    const ids = new Set(g.map((e) => e.id)), head = g.find((e) => !ids.has(e.riding?.on) && !ids.has(e.bond?.to)) ?? g.find((e) => e.rider) ?? g[0];
+    return [head, ...g.filter((e) => e !== head)];
+  });
+}
+// Who of the place in play would come along (`take`, #2405), in those groups, each ticked or not as one: each creature there that is up and neither of the party nor going with it (`who`, the party's group; all of it without), and on a navigation map one at the fight's pin or at
+// none. Nobody where the map in play is a battle map (the deck of a vessel: its crew stays).
+export function takeable(S, choices, who = null) {
+  if (!choices || !S.map?.holding) return [];
+  const here = S.entities, set = [...(who ?? Object.values(here).filter((e) => e.side === 'party').map((e) => e.id)), ...(S.journey?.travellers ?? []).filter((id) => Object.hasOwn(here, id))];
+  const gone = goingWith(here, set).ids ?? new Set(set), pin = (id) => (S.journey ? null : S.world?.at?.[id] ?? null);
+  // Not those that hold on to a hero, in this fight or not (a horse a hero at another pin rides), nor a companion of a master that is dead: the engine would bring the hero, or refuse.
+  const held = new Set(linked(Object.values(here)).filter((g) => g.some((e) => e.side === 'party' || gone.has(e.id))).flat().map((e) => e.id));
+  return linked(Object.values(here).filter((e) => e.side !== 'party' && !e.dead && !held.has(e.id) && !here[e.bond?.to]?.dead)).filter((g) => g.some((e) => [null, choices.pin].includes(pin(e.id))));
+}
+export const takeName = ([head, ...rest]) => (rest.length ? `${head.name}, with ${rest.map((e) => e.name).join(' and ')}` : head.name);
+export const takesText = (groups) => `Takes along: ${groups.map(takeName).join(groups.some((g) => g.length > 1) ? '; ' : ', ') || 'nobody'}`;
+
 // ---------- the maps ----------
 const BOUND_MARKS = { place: 'the map at this pin', aboard: 'the deck they are on', map: 'set for this spot' };
 // The engine's `fightChoices` as the card lists it: the maps of the spot, then the ready maps that suit the ground, then the rest. `key` names a row's button.
@@ -46,14 +71,17 @@ export const DRAWN_ROWS = [{ grid: 'hex', name: 'Blank hex map' }, { grid: 'squa
 // `foes`: the DM's own list, or null: as the check found them, or the table's row `row`. `shown`: how many kinds of foe the card lists. `how`: 'start', 'talk' (set down, no fight yet) or 'hidden'.
 // `close`: the foes stand close (an ambush), not at the distance rolled or the map's far side.
 // A map drawn now (`entry.kind` 'drawn', with its `map`) is not painted yet: nothing starts on it, and 'start' reads as 'talk'.
-export function fightAction(entry, { journey = false, who = null, foes = null, row = null, shown = 0, how = 'start', close = false } = {}) {
+// `take`: the ids of those there who come along (`takeable`). Nobody is taken to the deck they stand on.
+export function fightAction(entry, { journey = false, who = null, foes = null, row = null, shown = 0, how = 'start', close = false, take = [] } = {}) {
   if (entry.kind === 'place') return { type: 'enter', pin: entry.pin, ...(who ? { who } : {}) };
   const map = entry.kind === 'stock' ? { stock: entry.stock } : entry.kind === 'map' ? { bound: entry.bound } : entry.kind === 'drawn' ? { map: entry.map } : {};
   // On a journey an empty list says "none", or the engine would set down what the check found.
   const list = foes !== null ? (foes.length || journey ? { foes } : {}) : row !== null ? { row } : {};
-  const first = !shown ? {} : how === 'talk' || (entry.kind === 'drawn' && how !== 'hidden') ? { start: false } : how === 'hidden' ? { hidden: true } : {};
-  const near = shown && close ? { close: true } : {};
-  return journey ? { type: 'journeyFight', ...map, ...list, ...first, ...near } : { type: 'nodeAdd', node: { site: true }, ...map, ...(who ? { who } : {}), ...list, ...first, ...near };
+  const along = take.length && entry.kind !== 'aboard' ? { take } : {}, any = shown || along.take;
+  // 'hidden' hides the foes named: those taken along stay as they are.
+  const first = !any ? {} : how === 'talk' || (entry.kind === 'drawn' && how !== 'hidden') ? { start: false } : how === 'hidden' ? (shown ? { hidden: true } : { start: false }) : {};
+  const near = any && close ? { close: true } : {};
+  return journey ? { type: 'journeyFight', ...map, ...list, ...along, ...first, ...near } : { type: 'nodeAdd', node: { site: true }, ...map, ...(who ? { who } : {}), ...list, ...along, ...first, ...near };
 }
 
 // ---------- a check on the way ----------

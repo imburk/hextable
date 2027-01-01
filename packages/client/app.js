@@ -110,7 +110,7 @@ import { objectForm, refreshObjectList } from './homebrewobject.js';
 import { initScenes } from './scenes.js';
 import { initAtlas } from './atlas.js';
 import { awayList, initAwaySheet, watchingIds } from './awayparty.js';
-import { travelWords } from './travel.js';
+import { travelWords, wentNotice, ownWays } from './travel.js';
 import { initReactionPrompt, timeUpWords, questionUp as askUp, deskForm, undoWords as askUndoWords } from './reactionprompt.js';
 import { initDiceIn, diceFromHTML, diceLine, rolledHTML, rolledWords, rollsOwn, outsideOn, JOIN_LINE, kindsWords } from './dicein.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
@@ -801,10 +801,12 @@ let placeAsk = null;     // #2157: set when the DM taps to add or place a creatu
 let refreshAsk = null;   // set when the DM taps Refresh from sheet or Refresh the party: the next update says what was remade (refresh.js)
 let acted = 0;           // actions sent or armed, so a key's step can tell whether its tap sent one
 const dieAsked = new Map();      // #1255: the creatures a Hit Die was asked for just now: the roll is told when it comes back (the events say neither who asked nor by whom)
+const WAYS_SENT = ownWays();       // #2404: the DM's own jumps, which need no notice
 function act(action, byAI = false) {       // truthy when the action went out (or is armed to), falsy when it was dropped
   if (byAI ? skipping() : skippedBy()) return;
   if (isOffline()) { if (!byAI) toast(OFFLINE_WHY); return false; }      // M6: said, not sent; the table has the last word when the link is back
   acted++;
+  WAYS_SENT.sent(action);
   if (action.type === 'spendHitDie') dieAsked.set(String(action.id), Date.now());
   action = CLS.decorate(action);
   if (!toThrow(action, byAI)) { T.send(action); return true; }
@@ -1419,6 +1421,7 @@ function beat(ev, ctx) {
   if (ev.type === 'deathSave' && (T.solo || !isDM()) && S.entities[ev.id] && mine(S.entities[ev.id])) toast(`${shownName(S, S.entities[ev.id])}, Death Save: ${deathRollWords(ev)}`, true, 6000);       // #2090: the engine rolls it, so the hero's player is told the number, with dice off too
   if (ev.type === 'burden' && line && (T.solo || !isDM()) && S.entities[ev.id] && mine(S.entities[ev.id])) toast(line[0], true, 4500);      // #2381: what a hero carries changed their Speed: told to their own player, in the log's words
   if (ev.type === 'std' && S.entities[ev.id] && mine(S.entities[ev.id]) && spentWords(S.entities[ev.id], ev)) toast(line[0], true);      // the cost of Flurry of Blows, and what is left
+  if (ev.type === 'jumped' && !T.solo && isDM()) { const said = wentNotice(ev, name); if (!WAYS_SENT.took() && said) toast(said, true, 6000); }       // #2404: a player's Go there moved the party and the clock
   if (restSaid(ev, line)) toast(line[0], true, 4500);      // #2392: a Long Rest is told on every screen: the atlas and the road scene lie over the log and the last line
   if (fellToast(ev) && line) toast(line[0], true, 4500);      // #2010: a fall through a pit or trapdoor is told on every screen that was sent it, the DM's too, as the log tells it
   { const nt = noticeToast(ev, line, { map: S.map, items: ctx?.update?.items }); if (nt && (T.solo || !isDM() || ev.type === 'skipped')) toast(nt.text, true, nt.ms); }      // #2041: a room the DM showed, a turn the DM skipped: told on the phones, not only in the log (the DM who did the first needs no toast; the second is public)
@@ -4215,7 +4218,7 @@ const ST = initSettings({ prefs, ui: UI, themeId: () => themeId, setTheme, look:
 // Where the drawer covers the map, a DM tool that asks for a tap on the map closes it first.
 const closeDM = () => { D.close(); };
 $('dm-edit').addEventListener('click', closeDM);
-$('dm-start').onclick = () => { closeDM(); setMode({ kind: 'encounter' }); };
+$('dm-start').onclick = () => { closeDM(); if (!AT.callFight()) setMode({ kind: 'encounter' }); };   // no battle map: the "Fight here" chooser (#2405)
 // #2198: ending a fight with a foe still up, and a Long Rest (which closes an open Short Rest), ask with a second tap. A tap that only skips the beats asks nothing and changes nothing.
 $('dm-end').onclick = () => { if (skipping()) return; const go = () => act({ type: 'endEncounter' }); if (!foeStillUp(S)) { disarm($('dm-end')); return go(); } twoTap($('dm-end'), 'Tap again: end it, foes still up', '', go); };
 $('dm-place').onclick = () => { if (!selId) return toast('Select a creature first.'); closeDM(); armPlace(); };
@@ -4613,7 +4616,7 @@ $('adv-chip').onclick = () => {
   D.open('dm/scenes');
   requestAnimationFrame(() => requestAnimationFrame(() => ADV.back()));       // after the menu's own scroll to the section
 };
-const SC = initScenes({ act, toast, transport: () => T, state: () => S, isDM, startFight: () => { if (S.encounter) return; setMode({ kind: 'encounter' }); toast('Tap where the fight is: an open scene ends when it starts.', true); } });
+const SC = initScenes({ act, toast, transport: () => T, state: () => S, isDM, startFight: () => { if (S.encounter || AT.callFight()) return; setMode({ kind: 'encounter' }); toast('Tap where the fight is: an open scene ends when it starts.', true); } });
 const TC = initTableControls({ act, getState: () => S, isDM, toast, busy: () => TL.pace === 'wait' && TL.busy(), onStill: (cb) => { TL.whenIdle().then(cb); }, isSolo: () => !!T?.solo, ownMap: (size) => workshopMap(undefined, size), ownKey: WORKSHOP_KEY });       // #2012: a table rule chosen while the monsters' beats play is held, not dropped, and sent when the timeline is still
 const RP = initReactionPrompt({ act, state: () => shownState(S), isDM, undo: () => T?.undo?.(),
   bring: (id, px) => { rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // #1824: on a phone the creature a question speaks of is brought into the map above its card
@@ -4838,7 +4841,7 @@ function start(transport, map = null) {
     if (!expired && T.you && RC.refused(msg)) return;       // a refused offer or answer is said where it was made (reviewchar.js)
     if ((msg === QUESTION_ENGINE || msg === 'The table is waiting for dice to be rolled.') && askedWords()) msg = askedWords();       // #1784: the engine's words say a reaction is awaited; they do not say it is the player's to answer
     // The engine refused a step the monster AI chose: end its turn rather than ask again.
-    flick = null; refreshAsk = null;
+    flick = null; refreshAsk = null; WAYS_SENT.refused();
     if (moduleWait) moduleWait.done({ ok: false, why: String(msg).replace(/\.?$/, '') });       // #2019: the table refused the module's Begin
     if (!T.you) pendingModule = null;
     if (confirming) { confirming = 0; aimRefusal = String(msg).replace(/\.?$/, '.'); if (S) refresh(); }       // #750: a refused confirm changes nothing: the choices stay, with the reason

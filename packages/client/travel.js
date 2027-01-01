@@ -271,6 +271,18 @@ export function watchingText(S) {
   return `Watching ${party.length ? andList(party) : 'the others'}${here ? ` at ${here}` : ''}. ${yours} What you watch is not what they know.`;
 }
 
+// ---------- the DM's notice (#2404) ----------
+// A player's "Go there" moves a hero and the clock: the DM is told who went where and how long passed. `n` names a creature. Null for any other event (a spell's crossing is the spell's own news).
+export function wentNotice(ev, n) {
+  if (ev?.type !== 'jumped' || ev.by === 'spell' || !ev.name || !list(ev.ids).length) return null;
+  return `${andList(ev.ids.map(n))} ${ev.ids.length > 1 ? 'go' : 'goes'} to ${ev.name}.${ev.minutes ? ` ${timeText(ev.minutes)} pass.` : ''}`;
+}
+// Which `jumped` is the DM's own: the events do not say who sent them. `sent(action)` notes a jump this screen sent, `took()` says whether the one heard now is that, and uses the note up; `refused()` drops it.
+export function ownWays(now = Date.now) {
+  let at = null;
+  return { sent(a) { if (a?.type === 'jump') at = now(); }, refused() { at = null; }, took() { const mine = at !== null && now() - at < 15000; at = null; return mine; } };
+}
+
 // ---------- the log ----------
 // A line for the events of travel, for whoever is sent them; null for any other. `n` names a creature.
 // Not in feedback.js's LINE_KINDS yet (docs/specs/feedback.md has the same table, and was outside #2153's files): a kind not listed there is never kept for a report, which is the safe side.

@@ -22,7 +22,7 @@ import { knownOf, showRoute as routeKnown } from '../known.js';
 import { roadScene } from '../scenes.js';
 import { DAY_MINUTES, fasterThan, hasPace, journeyMph, maxPace, milesMinutes, PACE_NAMES, routeMiles } from '../travelrules.js';
 import { roll } from '../rng.js';
-import { arrive, chosenMap, closeJourney, endPace, fightChoices, foesOf, intoSite, keepSite, placeFoes, siteName, timePasses } from './travel.js';
+import { arrive, chosenMap, closeJourney, endPace, fightChoices, foesOf, intoSite, keepSite, placeFoes, siteName, takeOf, timePasses } from './travel.js';
 import { routeName } from './atlasedit.js';
 import { dayOver } from './rests.js';
 import { kill, resistFailure, savingThrow } from './rolls.js';
@@ -331,9 +331,9 @@ export const handlers = {
     arriveNow(s, a, ctx, ev, a.arrive);
   },
 
-  // { type: 'journeyFight', bound? | stock? | map?, row?, foes?, name?, entry?, hidden?, start? }: a fight on the way. It is fought on a map bound to the route (`bound`, its wayside), a stock map (`stock`) or one the DM drew (`map`), a
+  // { type: 'journeyFight', bound? | stock? | map?, row?, foes?, take?, name?, entry?, hidden?, start? }: a fight on the way. It is fought on a map bound to the route (`bound`, its wayside), a stock map (`stock`) or one the DM drew (`map`), a
   // site beside the road the travellers go to; with none of them, on the vessel they are aboard. The foes are the DM's list, a row of the route's table (`row`, its number from 0), or what the last check found, at the encounter distance of
-  // the route's terrain. `start: false` sets them down and starts no fight yet (they may talk); `hidden`: only the DM sees them.
+  // the route's terrain, and with them those of the road (or the deck) the DM takes along (`take`, `takeOf`). `start: false` sets them down and starts no fight yet (they may talk); `hidden`: only the DM sees them.
   journeyFight(s, a, ctx, ev) {
     dmOnly(ctx); noFight(s);
     const j = s.journey ?? fail('Nobody is on a journey.');
@@ -349,13 +349,15 @@ export const handlers = {
     } else if (a.foes === undefined && j.found) rows = (s.world.tables ?? []).find((x) => x?.id === j.found.table)?.rows?.[j.found.row] ?? null;
     const foes = foesOf(s, a, rows?.foes ?? null), own = a.bound === undefined && a.stock === undefined && a.map === undefined;
     !own || aboard || fail('Choose a map to fight on: one bound to the route, a stock map, or one drawn now.');
+    !(own && a.take?.length) || fail('The fight is on the vessel: whoever stands there is in it already.');
+    const taken = takeOf(s, a, new Set(ids));
     if (!own) {
       const doc = chosenMap(s, a, fightChoices(s)), name = siteName(a.name, 'The wayside'), from = s.place, sc = s.scene;
       // Under the navigation map they cross: they set out from it or from below it, so the site tells the players of no place they do not know.
       let parent = waysOf(r)[j.dir]?.[0]?.node ?? null;
       for (let n = 0; parent !== null && nodeOf(s, parent)?.kind !== 'nav' && n < 16; n++) parent = nodeOf(s, parent)?.parent ?? null;
       endPace(s);                                         // nobody is travelling while they fight beside the road: journeyResume puts it back. Before the site, so that their first look there is without it
-      const id = intoSite(s, { doc, name, parent, pin: null, ids, entry: a.entry }, ev, true);
+      const id = intoSite(s, { doc, name, parent, pin: null, ids, entry: a.entry, along: taken }, ev, true);
       Object.assign(j, { wayside: id, from, scene: from === ROAD && sc ? sc : null });
       if (j.scene?.open) ev.push({ type: 'sceneEnd', scene: sc.id, title: sc.title, why: 'set aside' });
     } else a.name === undefined && a.entry === undefined || fail('The fight is on the vessel: it needs no name or entry.');
@@ -363,9 +365,9 @@ export const handlers = {
     if (own && (j.found || j.stopped === 'check')) j.unshown = Object.keys(s.entities);
     if (j.halt === undefined) j.halt = haltOf(j);
     j.stopped = 'fight'; j.found = null;
-    if (!foes.list.length) return;
+    if (!foes.list.length && !taken.length) return;
     const terrain = r.terrain ?? (r.mode === 'boat' ? 'waterborne' : null), dice = Object.hasOwn(ENCOUNTER_DISTANCE, terrain ?? '') ? ENCOUNTER_DISTANCE[terrain] : null, d = dice ? roll(s, dice) : null;
-    placeFoes(s, foes, d ? { feet: d.total * 10, dice: d.dice } : null, ev);
+    placeFoes(s, foes, d ? { feet: d.total * 10, dice: d.dice } : null, ev, taken);
   },
 
   // { type: 'journeyResume', keep?, stale? }: back on the road (or aboard) after a fight on the way, and the journey goes on from where it was. The site is thrown away with whatever is left on it, unless `keep`.

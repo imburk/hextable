@@ -1597,3 +1597,41 @@ test('Give and Drop on a readied weapon\'s own name say to put it away first', (
   const s = newGame(5), e = s.entities.fighter, acts = (item) => itemRows(s, e).names.find((n) => n.label === item).acts.filter((a) => a.label !== 'Ready');
   assert.deepEqual(acts('Longsword').map((a) => a.why), Array(2).fill(`Put the Longsword away first: it is the one ${e.name} has ready.`));
 });
+
+test('#2404: the card of an effect from another creature says when it ends and offers End it only to who may end it', () => {
+  const s = newGame(7), caster = s.entities.wizard, e = s.entities.fighter;
+  caster.owner = 'dm-user'; e.owner = 'ann';
+  s.effects = [{ id: 'fx1', name: 'Ray of Frost', source: caster.id, conc: false, lasts: 'special', until: null, parts: [{ target: e.id, modifier: { on: 'speed', op: 'add', value: -10 }, ends: { on: 'turnStart', of: 'source' } }] }];
+  const k = howItEnds(s, e, 'fx:fx1', { mine: true, userId: 'ann' });
+  assert.equal(k.end, null, 'the target did not cast it');
+  assert.doesNotMatch(k.lines.join(' '), /special|DM ends/);
+  assert.ok(k.lines.includes(`Until the start of ${caster.name}'s next turn.`), k.lines.join(' '));
+  assert.equal(k.lines[0], 'Speed 10 ft less.');
+  assert.equal(howItEnds(s, e, 'fx:fx1', { mine: false, userId: 'dm-user' }).end, 'fx1', "the caster's player may");
+  assert.equal(howItEnds(s, e, 'fx:fx1', { mine: true, dm: true, userId: 'x' }).end, 'fx1', 'the DM may');
+  s.effects[0].lasts = 'until the journey ends'; caster.owner = 'ann';
+  assert.equal(howItEnds(s, e, 'fx:fx1', { mine: true, userId: 'ann' }).end, null, "a journey's pace is the DM's");
+});
+
+test('#2404: a worn suit and a held Shield are one row each, with no Give or Drop; a second suit keeps its own', () => {
+  const s = newGame(7), e = s.entities.cleric;
+  e.sheet = { armour: 'chain-mail', shield: true }; e.gear = ['Chain Mail', 'Shield', 'Rope'];
+  let it = itemRows(s, e, { dm: true });
+  assert.deepEqual(it.gear.map((g) => [g.label, g.sub]), [['Chain Mail', 'Worn']]);
+  assert.deepEqual(it.names.map((n) => [n.label, n.sub]), [['Shield', 'Held'], ['Rope', undefined]]);
+  assert.ok(![...it.gear, it.names[0]].some((g) => g.acts.some((a) => /^(give|drop):/.test(a.id))));
+  e.gear.push('Chain Mail');
+  it = itemRows(s, e, { dm: true });
+  const spare = it.names.find((n) => n.label === 'Chain Mail');
+  assert.equal(spare.count, 1); assert.ok(spare.acts.some((a) => a.id === 'drop:Chain Mail'));
+  e.sheet = { armourCarried: 'chain-mail', shield: true, shieldStowed: true }; e.gear = ['Chain Mail', 'Shield'];
+  assert.deepEqual(itemRows(s, e, { dm: true }).names.map((n) => n.label), ['Chain Mail', 'Shield'], 'not on: as before');
+});
+
+test('#2404: a player keeps the chip of an effect of their own that is on no creature, on the sheet too', () => {
+  const s = newGame(7), e = s.entities.wizard;
+  s.effects = [{ id: 'fx1', name: 'Web', source: e.id, conc: false, lasts: '1 hour', until: null, parts: [] }];
+  assert.match(statusHtml(s, e, { full: true }), /data-how="fx:fx1"/);
+  s.effects[0].parts = [{ target: 'fighter' }];
+  assert.doesNotMatch(statusHtml(s, e, { full: true }), /fx:fx1/);
+});

@@ -129,3 +129,52 @@ for (const [what, more] of Object.entries({ "foes nobody sees": { foes: [{ monst
     for (const who of ["Pat", "Sam"]) { assert.ok(toldStopped(res.hidden, who)); assert.ok(!/giant.spider/i.test(JSON.stringify(res.hidden.raw[who]))); }
   });
 }
+
+// #2405: the foes the DM placed at the spot come along (`take`). A hidden one among them is in nothing a player is sent: not the arena, not a name's number, not the order, not a roll.
+for (const where of ["the road", "the city plan"]) for (const other of ["left behind", "never there"]) {
+  test(`a hidden creature taken along from ${where} into a fight that starts reads as one ${other} (twin)`, () => {
+    const onRoad = where === "the road";
+    let seen = null;
+    const call = (taken) => (w) => {
+      // (Four of a kind: enough that the hidden one would widen the arena.)
+      const add = (monster, r, hidden) => { w.must({ type: "spawn", monster, at: { q: 0, r }, hidden }); return `m${w.state.seq}`; };
+      const spider = add("giant-spider", 3, true), wolf = add("wolf", 5, false);
+      if (!taken && other === "never there") delete w.state.entities[spider];
+      const rest = { foes: [{ monster: "giant-spider", count: 4 }], take: taken ? [spider, wolf] : [wolf] };
+      w.must(onRoad ? { type: "journeyFight", bound: "forest-road", ...rest } : { type: "nodeAdd", node: { site: true }, bound: "tavern-map", ...rest });
+      const e = w.state.entities, enc = w.state.encounter;
+      return { spider: e[spider], wolf, inOrder: enc.order.map((o) => o.id), id: spider };
+    };
+    const res = twin({ ...base({ at: onRoad ? "keep" : "port" }), steps: [
+      dm(onRoad ? { type: "journey", route: "road" } : { type: "advanceTime", minutes: 10 }), { by: "Sam", act: { type: "say", as: "cleric", text: "To arms." } },
+      (w) => { const o = w.state.encounter.order[w.state.encounter.turn]; w.act("dm", { type: "endTurn", actor: o.id }); }, dm({ type: "check", actor: "rogue", skill: "perception", dc: 10 }),
+      dm({ type: "endEncounter" }), dm(onRoad ? { type: "journeyResume" } : { type: "leave" }), { by: "Pat", send: { t: "history", types: ["arrived", "foesPlaced", "spawned", "manual", "encounterStart", "revealed"] } },
+    ] }, { at: 1, hide: (w) => { seen = call(true)(w); }, plain: (w) => { call(false)(w); } });
+    assert.ok(seen.spider?.hidden && !seen.inOrder.includes(seen.id) && seen.inOrder.includes(seen.wolf), "the hidden case happened");
+    assert.deepEqual(events(res.hidden, "dm", "foesPlaced")[0].ids.includes(seen.id), true);
+    for (const who of ["Pat", "Sam"]) { assert.ok(events(res.hidden, who, "encounterStart").length >= 1); assert.ok(!JSON.stringify(res.hidden.raw[who]).includes(`"${seen.id}"`)); }
+  });
+}
+
+// #2405: one taken along goes back when the site is let go. A hidden one going back is in nothing a player is sent: it takes no spot from the party, there or on the road, and undo brings it to the site again.
+for (const where of ["the road", "the city plan"]) {
+  test(`a hidden creature going back to ${where} when the fight's place is let go reads as one never there (twin)`, () => {
+    const onRoad = where === "the road", home = onRoad ? { type: "journeyResume" } : { type: "leave" };
+    let id = null, back = null, site = null;
+    const call = (taken) => (w) => {
+      w.must({ type: "spawn", monster: "giant-spider", at: { q: 0, r: 8 }, hidden: true });
+      const spider = `m${w.state.seq}`;
+      // Where one of the party stands, so that on the way back it must not move them.
+      if (!taken) delete w.state.entities[spider]; else { id = spider; w.state.entities[spider].pos = { ...w.state.entities.fighter.pos }; }
+      w.must(onRoad ? { type: "journeyFight", bound: "forest-road", take: taken ? [spider] : [], start: false } : { type: "nodeAdd", node: { site: true }, bound: "tavern-map", take: taken ? [spider] : [], start: false });
+    };
+    const where2 = (w) => { if (w.state.entities[id]) back = { place: w.state.place, hidden: w.state.entities[id].hidden }; };
+    const res = twin({ ...base({ at: onRoad ? "keep" : "port" }), steps: [
+      dm(onRoad ? { type: "journey", route: "road" } : { type: "advanceTime", minutes: 10 }),
+      dm(home), where2, { by: "dm", send: { t: "undo" } }, (w) => { if (w.state.entities[id]) site = w.state.place; }, { by: "dm", send: { t: "redo" } }, { by: "Sam", act: { type: "say", as: "cleric", text: "On." } },
+      { by: "Pat", send: { t: "history", types: ["arrived", "manual", "placeForgotten", "spawned", "revealed"] } },
+    ] }, { at: 1, hide: (w) => { call(true)(w); }, plain: (w) => { call(false)(w); } });
+    assert.equal(back?.hidden, true, "it went back, hidden"); assert.ok(site && site !== back.place, "undo brought it to the site again");
+    for (const who of ["Pat", "Sam"]) assert.ok(!/giant.spider|"took"/i.test(JSON.stringify(res.hidden.raw[who])));
+  });
+}
