@@ -375,6 +375,21 @@ export class Puppet {
     for (const m of seen) for (let i = 0; i < m.geometry.attributes.position.count; i += step) { m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld).applyMatrix4(back); out.push(v.x, v.y, v.z); }
     return out;
   }
+  // The same in the pose it lies in, whatever it is doing now: `fallen`, the end of its fall, else its idle pose (a renderer tips that one over). Its own pose is put back.
+  restPoints(fallen) {
+    const beat = fallen && this.has('die') ? 'die' : 'idle', c = clipFor(this.def.clips, beat), clip = c && this.entry.clips.get(c.name);
+    if (!clip) return this.points();
+    const kept = (this.rests ??= new Map());
+    if (kept.get(beat)?.clip !== clip) {
+      const THREE = this.THREE, mixer = new THREE.AnimationMixer(this.body), a = mixer.clipAction(clip);
+      a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.play();
+      a.time = beat === 'die' && !c.reverse ? clip.duration : 0;
+      mixer.update(0);
+      kept.set(beat, { clip, pts: this.points() });
+      mixer.stopAllAction(); mixer.uncacheRoot(this.body);
+    }
+    return kept.get(beat).pts;
+  }
   has(beat) { return !!clipFor(this.def.clips, beat); }
   hasClip(name) { return this.entry.clips.has(name); }
   // The stance's clip for a beat, where there is one and the figure has it (yet), else null.

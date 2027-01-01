@@ -27,7 +27,7 @@ const blockOf = (id) => (Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[
 import { CONTENT } from './shared/content/index.js';
 import { Models, addSheet, attackTiming, clipFor, emptyPack, fit, handShape, letGo, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel, sheetUse, usedSide, bytesOf } from './models.js';
 import { ObjectModels, objectBudget } from './objectmodels.js';       // #2213, #2220
-import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, wellsOf, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeShot, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, OPEN, OPEN_GLSL, openedAt, openSteps, hiddenCount, meetsKept, outsideStone, jitter, roofedOver, laidIn, liesInSpace, pointsOf } from './three-build.js';
+import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, wellsOf, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeShot, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, OPEN, OPEN_GLSL, openedAt, openSteps, hiddenCount, meetsKept, outsideStone, jitter, roofedOver, laidIn, lieOf, downed, liesInSpace, pointsOf } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
@@ -1998,17 +1998,17 @@ export class ThreeRenderer {
   }
   // The matrix a pawn or a shape is drawn with at `at` ([x, y, z, yaw, tilt]): one that is going down or lies there, Medium or smaller, stays inside its own space (#2416, three-build.js `laidIn`).
   #downed(a, at) {
-    const tilt = at[4], m = a.fig?.fall && tilt ? lay(a.fig.fall, ...at, a.k ?? 1) : model(...at);
-    return tilt && a.pts && liesInSpace(a.size) ? laidIn(m, a.pts, at[0], at[2], Math.min(1, tilt / 0.9), this.G) : m;
+    return downed(a.fig?.fall, at, a.k ?? 1, liesInSpace(a.size) ? a.pts : null, this.G);
   }
   // The same for a model, which falls by a clip of its own (or, with none, is tipped as a pawn is): where its body is, is read from its vertices as posed, again only when the pose has moved on.
-  #downedModel(a, m, tilt) {
+  #downedModel(a, m, yaw, tilt) {
     const p = a.pup, falls = p.base === 'die' || p.shot?.beat === 'stand';
     if (!(falls || tilt) || !liesInSpace(a.size)) return m;
     const key = `${p.clip}|${p.cur?.time.toFixed(2)}|${p.cur?.getEffectiveWeight().toFixed(2)}`;
     if (a.posed?.pup !== p || a.posed.key !== key) { const pts = p.points(); a.posed = { pup: p, key, pts, top: pts.reduce((t, v, i) => (i % 3 === 1 ? Math.max(t, v) : t), 0) }; }
     const down = falls ? (0.9 - a.posed.top / p.entry.dim.h) / 0.3 : 0;       // by how low it has come: upright 0, lying 1
-    return laidIn(m, a.posed.pts, m[12], m[14], Math.max(0, Math.min(1, Math.max(down, tilt / 0.9))), this.G);
+    const lie = lieOf(model(0, 0, 0, yaw, tilt ? 1.45 : 0, p.scale), p.restPoints(!tilt), this.G);       // the turn is the lying pose's: not the fall's on its way, nor the lying clip's stirring
+    return laidIn(m, a.posed.pts, m[12], m[14], Math.max(0, Math.min(1, Math.max(down, tilt / 0.9))), this.G, lie);
   }
   // Puts every moving thing where it is now and sets how it is drawn: pawns (solid, fading, dying, ghosts), blob shadows, the arena edge, veils, doors.
   #placeThings() {
@@ -2031,7 +2031,8 @@ export class ThreeRenderer {
       // A table's pack may trim the fit (`scale`, inside it), turn a model that faces the wrong way (`turn`, degrees) and float it (`height`, feet). Footprint, picking and reach do not change.
       const d = p.def, trim = d.scale ?? 1;
       p.scale = fit(p.entry.dim, a.size, this.G.kind) * trim;
-      p.place(this.#downedModel(a, model(a.x + lx + sh * Math.cos(this.cam.yaw), y + (d.height ?? 0) * UNIT, a.z + lz - sh * Math.sin(this.cam.yaw), a.yaw + (d.turn ?? 0) * Math.PI / 180, tl, p.scale), tl));
+      const yaw = a.yaw + (d.turn ?? 0) * Math.PI / 180;
+      p.place(this.#downedModel(a, model(a.x + lx + sh * Math.cos(this.cam.yaw), y + (d.height ?? 0) * UNIT, a.z + lz - sh * Math.sin(this.cam.yaw), yaw, tl, p.scale), yaw, tl));
       if (f) p.tint(1 + f * 1.4, 1 - f * 0.55, 1 - f * 0.55, alpha); else p.tint(1, 1, 1, alpha);
       p.show(true);
       a.piece.place(model(a.x, a.y + (a.lift ?? 0), a.z, a.yaw, 0)); a.piece.tint(1, 1, 1, alpha); a.piece.show(true);       // the token it stands on

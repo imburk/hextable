@@ -56,6 +56,47 @@ test('a figure that falls on its back or its side stays in its space too', () =>
     }
   }
 });
+// The turn a fall adds, read from the matrix's own x axis, before and after (it stays along the floor's heading while a body goes over).
+const turned = (raw, m) => { const d = Math.atan2(m[2], m[0]) - Math.atan2(raw[2], raw[0]); return Math.atan2(Math.sin(d), Math.cos(d)) * 180 / Math.PI; };
+test('the turn goes one way through a fall and a getting up, with no jump, and it ends inside the space', () => {
+  const yaws = (G) => [...Array.from({ length: G === HEX ? 6 : 4 }, (_, i) => (i * 2 * Math.PI) / (G === HEX ? 6 : 4)), ...[247.5, 7.5, 101, 322].map((d) => (d * Math.PI) / 180)];
+  const bad = [];
+  for (const G of [HEX, SQUARE]) for (const spec of [null, { plan: 'humanoid', kind: 'goblin' }, { plan: 'humanoid', kind: 'bandit' }, { plan: 'beast', kind: 'wolf' }]) {
+    if (spec && !FG.drawn(spec)) continue;
+    const pts = TB.pointsOf((spec ? FG.makeFigure(spec, hero, th, G) : TB.makePawn(hero, th, G)).d), fall = spec && FG.fallOf(spec), name = spec?.kind ?? 'pawn';
+    const pose = (at) => (fall && at[4] ? TB.lay(fall, ...at, 1) : TB.model(...at));
+    for (const yaw of yaws(G)) {
+      const lie = TB.lieOf?.(pose([0, 0, 0, yaw, 1.45]), pts, G), where = `${G.kind} ${name} ${Math.round((yaw * 180) / Math.PI)}`;
+      const at = (tilt) => { const raw = pose([3, 0, 4, yaw, tilt]); return [raw, TB.laidIn(raw, pts, 3, 4, Math.min(1, tilt / 0.9), G, lie)]; };
+      const way = Array.from({ length: 73 }, (_, i) => i * 0.02), full = turned(...at(1.45));
+      let was = 0;
+      for (const tilt of [...way, ...way.slice().reverse()]) {
+        const t = turned(...at(tilt));
+        if (Math.abs(t - was) > 4) bad.push(`${where}: a step of ${Math.round(t - was)} deg at tilt ${tilt.toFixed(2)}`);
+        if (t * full < -1e-6 || Math.abs(t) > Math.abs(full) + 1e-6) bad.push(`${where}: back and forth at ${tilt.toFixed(2)}`);
+        was = t;
+      }
+      for (const tilt of [0.9, 1.2, 1.45]) { const out = past(G, drawn(at(tilt)[1], pts)); if (out >= 0.2) bad.push(`${where}: ${out.toFixed(2)} outside at ${tilt}`); }
+      // What the renderer draws (the piece, its see-through copy, its ghost, a tap on it) is this same matrix.
+      if (TB.downed) for (const tilt of [0.5, 1.45]) assert.deepEqual(TB.downed(fall, [3, 0, 4, yaw, tilt], 1, pts, G), at(tilt)[1], where);
+    }
+  }
+  assert.equal(bad.length, 0, `${bad.length}, first: ${bad.slice(0, 6).join('; ')}`);
+});
+test('a model is turned by the pose it lies in, and reading that pose leaves its own alone', async () => {
+  const THREE = await load('vendor/three/three.module.js'), SU = await load('vendor/three/SkeletonUtils.js'), { Puppet } = await load('models.js');
+  const scene = new THREE.Group(), body = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.8, 0.4), new THREE.MeshStandardMaterial());
+  body.name = 'body'; body.position.y = 0.9; scene.add(body);
+  const flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+  const die = new THREE.AnimationClip('die', 1, [new THREE.QuaternionKeyframeTrack('body.quaternion', [0, 1], [0, 0, 0, 1, ...flat.toArray()])]);
+  const u = { light: {}, grade: {}, fog: {}, sky: {} }, pup = new Puppet(THREE, { SkeletonUtils: SU }, { scene, foot: 0, clips: new Map([['die', die]]), users: 0 }, u, {}, { clips: { die: 'die' } });
+  const span = (pts, k) => Math.max(...pts.filter((_, i) => i % 3 === k)) - Math.min(...pts.filter((_, i) => i % 3 === k));
+  const before = pup.points(), lying = pup.restPoints(true);
+  assert.ok(Math.abs(span(lying, 2) - 1.8) < 1e-5 && Math.abs(span(lying, 1) - 0.4) < 1e-5, 'flat, as at the end of its fall');
+  assert.deepEqual(pup.points(), before, 'and it stands as it did');
+  assert.equal(pup.restPoints(true), lying, 'read once');
+});
+
 test('Large and larger creatures are left as they were', () => {
   assert.deepEqual(['tiny', 'small', 'medium', undefined, 'large', 'huge', 'gargantuan'].map(TB.liesInSpace), [true, true, true, true, false, false, false]);
 });
