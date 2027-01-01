@@ -143,6 +143,12 @@ async function shop(browser, url) {
         await tap('[data-line="chain-mail"]'); await tap('[data-sh="ask"]');
         await waitShown(host, '#shop-toast', true, 10000); await says(host, '#shop-says', 'asks to haggle over Chain Mail'); await click('#shop-look'); await waitShown(host, '.sh-hag');
         if (await host.locator('#sh-who').inputValue() !== me) throw new Error('the storefront did not open on the one who asked');
+        // #2435: a haggle that fails (no roll reaches 40) is still said, with no button to ask, after the phone loads its page again.
+        await host.fill('#sh-dc', '40'); await click('[data-hag="roll"]'); await says(phone, '.sh-failed', 'Haggling failed: the price stands. No new try until Day');
+        await phone.reload(); await wait(phone, () => window.hextable?.state?.shops?.length === 1 && document.getElementById('lobby').hidden, null, 20000);
+        await openMenu(phone); await tap('[data-shop]'); await waitShown(phone, '#shop'); await tap('[data-line="chain-mail"]');
+        await says(phone, '.sh-failed', 'Haggling failed: the price stands. No new try until Day');
+        if (await phone.locator('[data-sh="ask"]').count()) throw new Error('a page loaded again offers to haggle during the wait');
         await host.fill('#sh-price', '2 SP'); await click('[data-hag="set"]');
         await says(phone, '[data-line="chain-mail"] .sh-price', '2 SP'); await enabled(phone, '[data-sh="go"]'); await tap('[data-sh="go"]'); await purse(me, 30);
       });

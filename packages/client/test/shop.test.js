@@ -332,14 +332,16 @@ test('a failed haggle is read from what the player is sent, and said with the da
   const heard = (dc, before = null) => {
     const { s, shop } = table(), tools = (opt) => SH.haggleTools(s, SH.dmShop(s, s.shops[0]), { line: 'longsword' }, 'fighter', opt, 'dm');
     if (before) ok(apply(s, before(tools), DM));
-    const evs = ok(apply(s, tools({ dc }).roll.action, DM)).events, ev = viewEvents(evs, s, PAT).find((e) => e.type === 'quoted');
-    return { s, shop, failed: SH.haggleFailed(ev, seen(s).shop), tools };
+    ok(apply(s, tools({ dc }).roll.action, DM));
+    // A page loaded after the try: nothing but the view (#2435).
+    return { s, shop, said: SH.waitWords(seen(s).shop, 'longsword', 'fighter').replace(/\d\d:\d\d/, 'HH:MM'), tools };
   };
   const lost = heard('40');
-  assert.equal(lost.failed, true);
+  assert.equal(lost.said, 'Haggling failed: the price stands. No new try until Day 2, HH:MM.');
   assert.match(lost.tools().roll.why, /until a day has passed/, 'the engine holds the wait');
-  assert.equal(SH.failedWords(lost.s.clock + SH.HAGGLE_WAIT).replace(/\d\d:\d\d/, 'HH:MM'), 'Haggling failed: the price stands. No new try until Day 2, HH:MM.');
-  assert.equal(SH.failedWords(1440 + 600, true), 'No new try until Day 2, 10:00.');
-  assert.equal(heard('1').failed, false, 'a success leaves an offer');
-  assert.equal(heard('40', (t) => t().set('9 GP').action).failed, false, 'an offer that still stands is not "the price stands"');
+  assert.equal(SH.waitWords(seen(lost.s).shop, 'longsword', 'rogue'), '', 'another character may still try');
+  ok(apply(lost.s, { type: 'advanceTime', minutes: 1440 }, DM));
+  assert.equal(SH.waitWords(seen(lost.s).shop, 'longsword', 'fighter'), '', 'the day is up');
+  assert.equal(heard('1').said, '', 'a success leaves no wait');
+  assert.equal(heard('40', (t) => t().set('9 GP').action).said, 'No new try until Day 2, HH:MM.', 'an offer that still stands is not "the price stands"');
 });
