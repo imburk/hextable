@@ -998,3 +998,55 @@ test("actions: the sheet carries the lines and their times; a player's names the
   assert.equal(drakeSheet(m, [foe, pup]).models[0].actions["pup-nip"], "Nip", "a companion's own");
   assert.equal(drakeSheet(drake({}), [foe]).models[0].actions, undefined, "no line, no key: the sheet a pack made before");
 });
+
+// ---------- several models for one monster (#2423) ----------
+
+const FIVE = ["stone", "angel", "spout", "owl", "tide"];
+const flock = (line = FIVE) => ({
+  format: "hextable-models", v: 1, id: "flock", name: "Flock", version: 1,
+  models: Object.fromEntries(FIVE.map((id) => [id, { file: `${id}.glb` }])),
+  byId: { gargoyle: line },
+});
+const flockHashes = (f) => String(FIVE.indexOf(f.replace(".glb", "")) + 1).repeat(64);
+const gargoyle = (id, more) => ({ id, kind: "monster", side: "foe", tpl: "gargoyle", ...more });
+const refOf = (s, id) => s.models[s.by[id]]?.ref;
+
+test("byId: a list of 1 to 8 models is taken, and nothing else", () => {
+  assert.deepEqual(lintManifest(flock()).problems, []);
+  assert.deepEqual(lintManifest(flock(["owl"])).problems, []);
+  assert.deepEqual(lintManifest(flock([...FIVE, "owl", "owl", "owl"])).problems, []);
+  assert.match(lintManifest(flock([])).problems.join(), /must list 1 to 8 models/);
+  assert.match(lintManifest(flock(Array(9).fill("owl"))).problems.join(), /must list 1 to 8 models/);
+  for (const line of [["owl", "nope"], ["owl", 3], [["owl"]], { a: "owl" }, "nope"]) assert.match(lintManifest(flock(line)).problems.join(), /names a model the pack does not have/, JSON.stringify(line));
+  assert.match(lintManifest({ ...flock(), byType: { elemental: ["owl"] } }).problems.join(), /byType/, "only byId takes a list");
+});
+
+test("byId: a creature takes one of the list by its own id: neighbours differ, and it is the same in every view and again", () => {
+  const m = withHashes(flock(), flockHashes);
+  const all = ["m5", "m6", "m7", "m8", "m9"].map((id) => gargoyle(id));
+  const s = sheetOf(m, view(all), typeOf);
+  assert.equal(new Set(all.map((e) => refOf(s, e.id))).size, 5, "five made together, five looks");
+  for (const e of all) assert.equal(refOf(sheetOf(m, view([e]), typeOf), e.id), refOf(s, e.id), "alone in a view, the same one");
+  assert.deepEqual(sheetOf(JSON.parse(JSON.stringify(m)), view([...all].reverse()), typeOf), s);
+  // A form: by the creature's own id too; an id with no number still gets one.
+  assert.ok(refOf(sheetOf(m, view([{ id: "pc1", kind: "pc", form: { block: "gargoyle" } }]), typeOf), "pc1"));
+  assert.ok(refOf(sheetOf(m, view([gargoyle("west/gargoyle")]), typeOf), "west/gargoyle"));
+});
+
+test("byId: only the model picked is in the sheet, and a sheet does not say how many the list holds", () => {
+  const five = sheetOf(withHashes(flock(), flockHashes), view([gargoyle("m5")]), typeOf);
+  assert.equal(five.models.length, 1);
+  const ref = refOf(five, "m5"), picked = FIVE.find((id) => flockHashes(`${id}.glb`) === ref);
+  // A list of one, and a plain line, of the model picked: the same bytes.
+  assert.equal(JSON.stringify(sheetOf(withHashes(flock([picked]), flockHashes), view([gargoyle("m5")]), typeOf)), JSON.stringify(five));
+  assert.equal(JSON.stringify(sheetOf(withHashes(flock(picked), flockHashes), view([gargoyle("m5")]), typeOf)), JSON.stringify(five));
+  assert.equal(sheetOf(withHashes(flock(), flockHashes), view([]), typeOf).models.length, 0);
+});
+
+test("byId: a list loses a model that fails and the line goes with its last one", () => {
+  const ok = { ok: true, problems: [], heavy: [], stats: {} };
+  const reports = (names) => Object.fromEntries(names.map((n) => [`${n}.glb`, ok]));
+  assert.deepEqual(packReport(flock(), reports(["stone", "owl"])).manifest.byId.gargoyle, ["stone", "owl"]);
+  assert.deepEqual(packReport(flock(), reports([])).manifest.byId, {});
+  assert.deepEqual(packReport(flock("owl"), reports(["owl"])).manifest.byId.gargoyle, "owl");
+});

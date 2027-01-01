@@ -32,6 +32,8 @@ export const MODEL_LIMITS = Object.freeze({
   manifestBytes: 256 * KB, models: 450, idChars: 80, clipNames: 20, tableEntries: 2000, manifestDepth: 8,
   // Weapon attacks: the lines of one `attacks` table (the pack's, or a model's).
   attackLines: 200,
+  // The models one line of `byId` may list.
+  listModels: 8,
   // Hit and release times ("Weapon attacks", point 5): no time in a `times` table is past this many seconds.
   timeSeconds: 10,
 });
@@ -758,7 +760,13 @@ function checkManifest(m, L, bad) {
     }
   };
   const id = (k) => KEBAB.test(k) && k.length <= L.idChars;
-  by('byId', id, 'an id');
+  // A line of `byId` may list several models: each creature takes one by its own id (`sheetOf`).
+  for (const k of table('byId')) {
+    if (!id(k)) { bad(`"byId" has a key ${shown(k)} that is not an id.`); continue; }
+    const line = m.byId[k];
+    if (Array.isArray(line) && (line.length < 1 || line.length > L.listModels)) { bad(`"byId": ${shown(k)} must list 1 to ${L.listModels} models.`); continue; }
+    for (const to of Array.isArray(line) ? line : [line]) if (typeof to !== 'string' || !hasOwn(isObj(m.models) ? m.models : {}, to)) bad(`"byId": ${shown(k)} names a model the pack does not have.`);
+  }
   // A line for a thing on the map names one model, or one for each state of the thing: { "closed": "...", "open": "..." }. `byObjectName` is tried first, by the thing's name.
   const things = (key, keyOk, keyWhy, fold) => {
     const seen = new Set(), models = isObj(m.models) ? m.models : {};
@@ -788,7 +796,7 @@ function checkManifest(m, L, bad) {
 // The shape that is in the hand while an attack with an item plays ("The shape in use", #2251): `inUse` on the item's own entry names another model of the pack. The entry is one a
 // `byItem` line names, the shape is no creature's or thing's model, and a shape has no `inUse` of its own.
 function checkInUse(m, ids, bad) {
-  const values = (t) => (isObj(m[t]) ? Object.values(m[t]) : []);
+  const values = (t) => (isObj(m[t]) ? Object.values(m[t]).flat() : []);
   const items = new Set(values('byItem'));
   const others = new Set(['byId', 'byType', 'byName', 'byClass', 'byObject', 'byObjectName'].flatMap((t) => values(t).flatMap((v) => (isObj(v) ? Object.values(v) : [v]))));
   for (const id of ids) {
@@ -841,7 +849,13 @@ export function packReport(manifest, reports, files = []) {
   const out = { ...manifest, models };
   const rigs = Object.fromEntries(Object.entries(manifest.rigs ?? {}).filter(([r]) => !rigWhy.get(r).length));
   if (hasOwn(manifest, 'rigs')) out.rigs = rigs;
-  for (const t of ['byId', 'byType', 'byName', 'byClass', 'byItem']) {
+  if (hasOwn(manifest, 'byId')) {      // a list loses the models left out, and the line goes when it has none left
+    out.byId = Object.fromEntries(Object.entries(manifest.byId).flatMap(([k, line]) => {
+      const held = (Array.isArray(line) ? line : [line]).filter((to) => hasOwn(models, to));
+      return held.length ? [[k, Array.isArray(line) ? held : line]] : [];
+    }));
+  }
+  for (const t of ['byType', 'byName', 'byClass', 'byItem']) {
     if (hasOwn(manifest, t)) out[t] = Object.fromEntries(Object.entries(manifest[t]).filter(([, to]) => hasOwn(models, to)));
   }
   for (const t of ['byObject', 'byObjectName']) {      // a line with states loses the ones whose model was left out, and goes when it has none left
@@ -916,7 +930,7 @@ const NOT_WEAPON = new Set(['shield', 'torch', 'lamp', 'hooded-lantern']);
  * the rules' own weapons, `unarmed-strike` and what the party carries, so a line for a homebrew weapon nobody in the party holds is not told. `phoneItem` is `items['*']` (the one model
  * a phone puts in a hand for any weapon), there when a creature whose hands are told carries a weapon. A model's `stances` goes as it is written, its `except` cut to the weapons above.
  * An item's line has `inUse`, the index of the shape that is in the hand while an attack with it plays, only when the pack names one: an in-use shape is in no sheet without its item.
- * A model's `actions` (action id: clip) is there when the pack says one the viewer is told (`actionTold`, below).
+ * A model's `actions` (action id: clip) is there when the pack says one the viewer is told (`actionTold`, below), and a line of `byId` that lists models gives each creature one of them.
  * A model's `times` (the pack's table with the model's own lines over it) has only the clips its line of the sheet names for an attack (`clips.attack`, `clips.shoot`, `phone.attack`
  * and the moves of its `attacks` and `actions`), and is there only when the pack says a time for one.
  * Deterministic: the same manifest and view give the same bytes (creatures are taken in id order).
@@ -980,11 +994,20 @@ export function sheetOf(manifest, view, typeOf = () => null, { foes = false } = 
     slot.set(id, at);
     return at;
   };
-  const pick = (e) => {
+  // A creature's line of `byId`: the one model, or the one of the list its own id picks. Creatures are numbered as they are made ("m5", "m6"), so the number takes neighbours through the
+  // list in turn; an id with no number is summed. The same on every screen and after a reload, and nothing is kept. Only the model picked goes in the sheet, never how many there are.
+  const ofId = (key, id) => {
+    const t = table('byId');
+    if (typeof key !== 'string' || !hasOwn(t, key)) return null;
+    const held = (Array.isArray(t[key]) ? t[key] : [t[key]]).filter((m) => typeof m === 'string' && hasOwn(manifest.models, m));
+    const n = /\d{1,9}$/.exec(id)?.[0];
+    return held.length ? held[(n !== undefined ? Number(n) : [...id].reduce((sum, c) => sum + c.charCodeAt(0), 0)) % held.length] : null;
+  };
+  const pick = (e, id) => {
     const block = own(e.form, 'block');
-    if (typeof block === 'string') return lookup('byId', block) ?? lookup('byType', type(block));      // a form: its monster's model only
+    if (typeof block === 'string') return ofId(block, id) ?? lookup('byType', type(block));      // a form: its monster's model only
     if (e.kind === 'pc' && typeof e.name === 'string') { const n = names.get(e.name.toLowerCase()); if (n && hasOwn(manifest.models, n)) return n; }
-    if (typeof e.tpl === 'string') { const m = lookup('byId', e.tpl) ?? lookup('byType', type(e.tpl)); if (m) return m; }
+    if (typeof e.tpl === 'string') { const m = ofId(e.tpl, id) ?? lookup('byType', type(e.tpl)); if (m) return m; }
     const lm = own(e.look, 'model');
     if (typeof lm === 'string' && hasOwn(manifest.models, lm)) return lm;
     if (e.kind === 'pc') for (const w of (typeof e.cls === 'string' ? e.cls : '').toLowerCase().match(/[a-z]+/g) ?? []) { const c = lookup('byClass', w); if (c) return c; }
@@ -994,7 +1017,7 @@ export function sheetOf(manifest, view, typeOf = () => null, { foes = false } = 
   for (const id of Object.keys(entities).sort()) {
     const e = entities[id];
     if (!isObj(e)) continue;
-    const m = pick(e), at = m === null ? null : place(m);
+    const m = pick(e, id), at = m === null ? null : place(m);
     if (at !== null) by.push([id, at]);
   }
   const objs = isObj(view.map) && Array.isArray(view.map.objects) ? view.map.objects : [];
