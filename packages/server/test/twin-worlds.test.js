@@ -487,6 +487,7 @@ const sunburst = (state) => twin({
   },
   steps: [
     { by: "Pat", act: { type: "cast", actor: "cleric", spell: "sunburst", slot: 8, hex: { q: 4, r: 0 } } },
+    { by: "dm", act: { type: "endEncounter" } },                 // this fight has no foe in its order, so it no longer ends as won by itself (#2432)
     (w) => {                                                     // in the world with the creature: it really is blinded, with an effect of its own, so the twin is not vacuous
       const g = byName(w, "Ghost");
       if (!g || g.dead) return;

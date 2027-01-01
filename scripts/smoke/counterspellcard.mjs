@@ -43,7 +43,7 @@ export default async function counterspellcard(browser, url) {
           mage = await spawnNear(page, 'archmage', { near: wren, radius: 6, min: 3, sightFrom: wren, name: 'Archmage' });
           await page.evaluate((W) => { const h = window.hextable; h.act({ type: 'reactions', actor: W, set: { counterspell: 'ask' } }); h.act({ type: 'claim', entity: W, user: 'smoke-player', userName: 'Smoke player' }); }, wren);
           await wait(page, (W) => { const e = window.hextable.state.entities[W]; return !!e.owner && e.reactions?.counterspell === 'ask'; }, wren);
-          await page.evaluate(() => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[Object.keys(window.hextable.state.entities)[0]].pos })); await idle();
+          await page.evaluate((f) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[f].pos }), mage); await idle();
         });
 
         await run.do('a spell asks: the card is compact, the caster stays in view, and it offers the three standing answers in the engine\'s words and says where to change them', async () => {

@@ -454,6 +454,7 @@ test("hidden creatures: a zone leaves one it does not reach unseen and untold, a
     ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 }, DM));
     turnOf(s, "hero");
     ok(use(s, AURA_ID));
+    ok(apply(s, { type: "endEncounter" }, DM));      // no foe is in this fight, so it no longer ends as won by itself (#2432)
     return { s, lurk: ids.Lurker, who: "hero", out: () => walk(s, 2, 0) };
   });
   const spellGame = (q) => {
@@ -469,6 +470,7 @@ test("hidden creatures: a zone leaves one it does not reach unseen and untold, a
     ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 }, DM));
     turnOf(s, "cleric");
     ok(apply(s, { type: "cast", actor: "cleric", spell: "spirit-guardians", choice: "radiant" }, DM));
+    ok(apply(s, { type: "endEncounter" }, DM));      // as above (#2432)
     return { s, lurk, out: () => ok(apply(s, { type: "move", actor: "cleric", to: { q: 2, r: 0 } }, DM)) };
   };
   const account = (g) => {

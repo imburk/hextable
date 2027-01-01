@@ -135,6 +135,7 @@ test("Dismissal: a creature of another type is not a valid target: the action is
 test("Dismissal: out of reach is refused, and nothing changes (no action spent, the spell goes on)", () => {
   const { s, ids: [fiend] } = game({ foes: [{ monster: "quasit", at: { q: -1, r: 3 } }] });
   dispel(s);
+  ok(apply(s, { type: "endEncounter" }, DM));      // the quasit is beyond the arena: a fight called with no foe no longer ends as won by itself (#2432)
   const before = JSON.stringify(s);
   const r = again(s, { target: fiend });
   assert.equal(r.ok, false);

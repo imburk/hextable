@@ -723,6 +723,8 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   const slots = seats.map((e) => (behind(e) ? { id: e.id, init: null, dex: e.abil.dex, [sideOf(e)]: behind(e) } : rollInit(s, e, faces, ev)));
   for (const o of slots) if (tieOf(o)) o.init = slots.find((x) => x.id === tieOf(o)).init;
   s.encounter.order = initiativeSort(slots);
+  // The DM's call with no foe is not a fight to be won until one joins it (encounter.js `checkEnd`, world.js `joinEncounter`, #2432); withheld from players (view.js `viewEncounter`). A fight an act starts is not marked: Strike first may have felled its only foe.
+  if (opts?.dm && !seats.some((e) => e.side === 'foe')) s.encounter.foeless = true;
   ev.push({ type: 'encounterStart', fight: s.encounter.id, where: s.encounter.where, center, radius, order: s.encounter.order.map((o) => ({ ...o, ...faces[o.id] })) });
   for (const e of seats) if (!behind(e)) ownCount(s, e, m0, ev);
   advanceTurn(s, ev);

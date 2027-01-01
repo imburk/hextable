@@ -1783,6 +1783,7 @@ export function rollInit(s, e, faces = null, ev = null) {
 export function joinEncounter(s, e, ev) {
   if (e.bond?.turn === 'none') return;                  // no Initiative and no turn (C10): it is never in the order
   const enc = s.encounter, cur = current(s);
+  if (e.side === 'foe') delete enc.foeless;       // the fight can be won from now on, though this foe fall before anything is checked (#2432)
   reveal(s, e, ev);
   e.reactionUsed = confusedNow(s, e);
   // A stamp from before state version 22 names a place in the order (durations.js, thisTurn): name it by
