@@ -28,7 +28,8 @@ test('every DM control is on one of the screens; only what waits for the DM is a
   // it is above the list so the die and DM tools reach it in two taps (test/dmoverride.test.js pins its ids).
   // And the four everyday tools (#2143), which only open a place further down.
   // And "Atlas and travel" (#2187), a row of its own that opens the atlas, so it is found without opening a screen.
-  for (const id of top) assert.ok(/^(dm|dm-quick|dmq-add|dmq-roll|dmq-room|dmq-hurt|dm-table|dm-fallen|dm-fallen-open|dm-rewards|dm-rewards-open|dm-travel-ul|dm-travel|dm-waiting-ul|dm-waiting-li|dm-waiting|dm-waiting-n|dm-waiting-says|dm-override|dmo-h|dmo-who|dmo-amt|dmo-heal|dmo-dmg|dmo-full|dmo-move|dmo-cond|dmo-cond-set|dmo-cond-clear|dmo-skip|dmo-undo|dmo-window)$/.test(id), `${id} is above the list of screens`);
+  // And "Shops and loot" (#2402), a row of its own that opens the shops.
+  for (const id of top) assert.ok(/^(dm|dm-quick|dmq-add|dmq-roll|dmq-room|dmq-hurt|dm-table|dm-fallen|dm-fallen-open|dm-rewards|dm-rewards-open|dm-travel-ul|dm-travel|dm-shoprow|dm-waiting-ul|dm-waiting-li|dm-waiting|dm-waiting-n|dm-waiting-says|dm-override|dmo-h|dmo-who|dmo-amt|dmo-heal|dmo-dmg|dmo-full|dmo-move|dmo-cond|dmo-cond-set|dmo-cond-clear|dmo-skip|dmo-undo|dmo-window)$/.test(id), `${id} is above the list of screens`);
   // After the last screen closes, nothing but the panel's own end.
   const tail = dm.slice(dm.lastIndexOf('</div>') + 6).trim();
   assert.equal(tail, '</section>', 'no section sits outside the screens, where it would always show');
@@ -69,4 +70,12 @@ test('Waiting for you heads the first level and holds the DM\'s to-do tray (M6)'
   assert.ok(at('id="menu-waiting"') < at('id="waiting-list"') && at('id="waiting-list"') < at('id="todo-mount"') && at('id="todo-mount"') < at('id="party"'));
   assert.match(root, /<section id="menu-waiting" aria-labelledby="waiting-title" hidden>/, 'not shown until something waits');
   assert.equal(html.split(' id="todo-mount"').length - 1, 1);
+});
+
+test('#2402: "Shops and loot" is a row of DM tools that opens the Shops part of Scenes and handouts', () => {
+  assert.match(dm, /id="dm-shoprow" data-menu-open="dm\/scenes" data-menu-part="dm-shops"><span class="mr-name">Shops and loot</);
+  assert.ok(dm.indexOf('id="dm-shoprow"') < dm.indexOf('<ul id="dm-index"'), 'above the screens, found without opening one');
+  assert.ok(dm.indexOf('id="dm-shops"') > dm.indexOf('id="dm-sec-scenes"'), 'the part it names is on that screen');
+  const drawer = readFileSync(new URL('../drawer.js', import.meta.url), 'utf8');
+  assert.match(drawer, /jump\.dataset\.menuPart/, 'the drawer scrolls to the part named');
 });

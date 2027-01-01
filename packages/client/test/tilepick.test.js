@@ -202,7 +202,7 @@ test('the words say what was not seen and who can change it, by the way\'s own n
 
 test('#2035: a tap near the hexes no tile was sent for is told they are not shown, in the same words wherever it lands; a far tap or none says nothing', () => {
   const spots = [{ x: 200, y: 200 }, { x: 240, y: 200 }];
-  assert.equal(PAST_EDGE_WORDS, 'The DM has not shown that yet.');
+  assert.equal(PAST_EDGE_WORDS, 'Not seen yet.');
   assert.equal(pastEdge(spots, { at: [230, 120] }), PAST_EDGE_WORDS, 'into the unseen yard');
   assert.equal(pastEdge(spots, { at: [200, 200 + PAST_NEAR_PX - 1] }), PAST_EDGE_WORDS);
   assert.equal(pastEdge(spots, { at: [200, 200 + PAST_NEAR_PX + 5] }), '', 'too far from the edge');

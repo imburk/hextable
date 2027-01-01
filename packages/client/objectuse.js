@@ -21,9 +21,13 @@ export const usable = (S, o) => { const d = o && objectDef(o); return !!d && d.k
 const objectOf = (S, id) => S.map.objects?.find((x) => x.id === id) ?? null;
 
 // Where the hero would stand on the object's own cell (its floor): the engine's reach holds there for any object, so the answers that do not depend on where the hero is (whose turn, an action left, a key) are read there.
+// #2402: a player is sent a door on the edge of what he has seen before he is sent the floor behind it, and the door may be written on that far side. The hero then stands on the other cell the door flanks,
+// which was sent: on a cell nobody sent the engine offers nothing, and a tap on the door beside the hero did nothing. Only the viewer's own state is read.
 export function standOf(S, o) {
   const l = S.map.levels.find((x) => x.id === o.level);
-  return l ? { q: o.at.q, r: o.at.r, z: l.z + (l.tiles[cellCol(o.at)]?.h ?? 0) } : null;
+  if (!l) return null;
+  const c = l.tiles[cellCol(o.at)] ? o.at : objectHexes(o, gridOf(S.map)).find((h) => l.tiles[cellCol(h)]) ?? o.at;
+  return { q: c.q, r: c.r, z: l.z + (l.tiles[cellCol(c)]?.h ?? 0) };
 }
 // A copy of the table with the hero somewhere else (the entity is copied, the rest shared), and the copy's hero.
 const hereCopy = (S, e, pos) => { const he = { ...e, pos }, W = { ...S, entities: { ...S.entities, [e.id]: he } }; return { W, he }; };
