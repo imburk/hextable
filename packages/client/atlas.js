@@ -19,7 +19,7 @@ import { NAV_SCALES, ROUTE_MODES, TRAVEL_TERRAIN, worldFile, WORLD_LIMITS } from
 import { escStrict as esc } from './esc.js';
 import { READY_MAP, readyPicture } from './readymap.js';
 import { battleChoices, chanceText, keptAt, newRow, tableAction, tableForm, tableOf, tablesFor, checksSay } from './atlasedit.js';
-import { addFoe, DRAWN_ROWS, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, terrainWords } from './fighthere.js';
+import { addFoe, DRAWN_ROWS, fightAction, foeName, foesShown, foesText, groundRows, searchFoes, stepFoe, stopOf, takeable, takesText, terrainWords } from './fighthere.js';
 import { andList, atlasOf, awayWords, halted, daysText, farText, journeysOut, linesOn, loadWorldFile, mapFor, markersOn, MODE_WORDS, PACE_NOTES, PACE_WORDS, paced, pathTo, pinFor, roadTitle, staleDays, standText, timeText, travelChecks, travellerSpot, unseenWay, goingIn, watchingText, waysOut, waysTo, wayMinutes, wayName, mapSources, newPlace, pinToPlace, placeAction, placeNameFor, rolls, STOPPED_SAYS, homeTip, goAgain } from './travel.js';
 
 const $ = (id) => document.getElementById(id);
@@ -230,26 +230,39 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   }
   // Who fights, on a map of the atlas: the group at one pin. A split party starts with the group at `pin`, or the first.
   function openFight({ pin = null, row = null } = {}) {
-    pick({ kind: 'fight', foes: null, row, q: '', how: 'start', close: true, wrong: '' });
+    pick({ kind: 'fight', foes: null, row, q: '', how: 'start', close: true, wrong: '', left: new Set() });
     if (at.journey) return;
     const ids = present(), p = pin ?? pinAt(ids[0]);
     if (ids.some((id) => pinAt(id) !== p)) { who = new Set(ids.filter((id) => pinAt(id) === p)); draw(); }
   }
   const fighters = () => (at.journey ? null : goers(present()));
+  // "Call for initiative" where there is no battle map (#2405): the chooser, at once. False where there is none to show: the tap on the map and its refusal are as before.
+  function callFight() {
+    if (!at || !isDM() || fight() || !S().map?.holding || !fightChoices(S())) return false;
+    open(); openFight();
+    return true;
+  }
+  // Those there already, and which of them the DM has left unticked.
+  const taken = (choices) => takeable(S(), choices, fighters()).filter((e) => !sel.left.has(e.id));
+  function takeBox(choices) {
+    const all = takeable(S(), choices, fighters()); if (!all.length) return '';
+    return `<div class="at-take" role="group" aria-label="Takes along"><p class="at-facts">${esc(takesText(taken(choices)))}</p>${all.map((e) => `<label class="check at-keep"><input type="checkbox" data-in="take" data-id="${esc(e.id)}"${sel.left.has(e.id) ? '' : ' checked'}> ${esc(e.name)}${e.hidden ? ' (hidden)' : ''}</label>`).join('')}</div>`;
+  }
   const foundList = () => searchFoes(sel.q).map((m) => btn('foe-add', `Add ${m.name}`, { data: { monster: m.id } })).join('') || (sel.q.trim() ? '<p class="note">No monster by that name.</p>' : '');
-  function foeBox(foes) {
+  function foeBox(foes, along = 0) {
     const rows = foes.map((f, i) => `<li><span>${esc(foeName(f.monster))} \u00d7 ${esc(String(f.count ?? 1))}</span><button type="button" data-at="foe-less" data-i="${i}" aria-label="One ${esc(foeName(f.monster))} fewer">&minus;</button>${typeof f.count === 'string' ? '' : `<button type="button" data-at="foe-more" data-i="${i}" aria-label="One more ${esc(foeName(f.monster))}">+</button>`}</li>`).join('');
-    const how = [['start', 'Start the fight'], ['talk', 'Let them talk'], ['hidden', 'Keep them hidden']];
+    const how = [['start', 'Start the fight'], ['talk', 'Let them talk'], ...(foes.length ? [['hidden', 'Keep them hidden']] : [])];
     return `<details class="at-foes"${sel.open ? ' open' : ''}><summary>${esc(foes.length ? `Foes: ${foesText(foes)}` : 'Name the foes (or add them later)')}</summary>
       ${rows ? `<ul class="at-foe-list">${rows}</ul>` : ''}<input type="search" class="at-search" data-in="foe" value="${esc(sel.q)}" placeholder="Monster name" aria-label="Find a monster" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><div id="at-found" class="at-acts">${foundList()}</div></details>
-      ${foes.length ? `<div class="at-pace" role="group" aria-label="When they get there">${how.map(([v, t]) => `<button type="button" data-at="how" data-how="${v}" aria-pressed="${sel.how === v}">${t}</button>`).join('')}</div><div class="at-pace" role="group" aria-label="How far off they are">${[[true, 'Close, 30 feet'], [false, at.journey ? 'As far as rolled' : 'Across the map']].map(([v, t]) => `<button type="button" data-at="close" data-close="${v}" aria-pressed="${sel.close === v}">${t}</button>`).join('')}</div>` : ''}`;
+      ${foes.length || along ? `<div class="at-pace" role="group" aria-label="When they get there">${how.map(([v, t]) => `<button type="button" data-at="how" data-how="${v}" aria-pressed="${sel.how === v}">${t}</button>`).join('')}</div><div class="at-pace" role="group" aria-label="How far off they are">${[[true, 'Close, 30 feet'], [false, at.journey ? 'As far as rolled' : 'Across the map']].map(([v, t]) => `<button type="button" data-at="close" data-close="${v}" aria-pressed="${sel.close === v}">${t}</button>`).join('')}</div>` : ''}`;
   }
   function fightCard(choices) {
     const j = at.journey, go = fighters(), foes = foesShown(S(), sel);
     const split = !!go && new Set(go.map(pinAt)).size > 1, off = !!go && (split || !go.length);
+    const along = taken(choices).length, any = foes.length || along;
     const where = j ? 'On the way' : at.nodes[at.here].pins.find((p) => p.id === choices.pin)?.name ?? nodeName(at.here);
     const row = (r, main = false) => {
-      const note = [r.mark, r.entry.kind === 'place' && foes.length ? 'add the foes there yourself' : ''].filter(Boolean).join(', ');
+      const note = [r.mark, r.entry.kind === 'place' && any ? 'add the foes there yourself' : ''].filter(Boolean).join(', ');
       const one = (label, more = {}) => btn('ground', label, { main, note, off, data: { key: r.key, ...more } });
       const st = r.entry.kind === 'place' ? stale(r.entry.node) : null;
       return !st ? one(r.name) : `<p class="note at-stale">${esc(r.name)} was left ${Math.floor(leftFor(S(), st) / 1440)} days ago. Is it as they left it?</p>${one(`${r.name}: as they left it`, { stale: 'keep' })}${resettable(r.entry.node) ? one(`${r.name}: put back as prepared`, { stale: 'reset' }) : ''}`;
@@ -258,7 +271,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const none = !g.fitting.length && choices.terrain;
     return `<h3>Fight here</h3><p class="at-facts">${esc([where, choices.terrain ? terrainWords(choices.terrain) : ''].filter(Boolean).join(' \u00b7 '))}</p>
       ${go ? whoRow(present()) : ''}${split ? '<p class="note">They stand at different pins: choose one group.</p>' : ''}${sel.wrong ? `<p class="at-wrong" role="alert">${esc(sel.wrong)}</p>` : ''}
-      ${foeBox(foes)}<p class="note">${foes.length ? 'Tap a map to go there.' : 'Tap a map to go there. Add foes on it, then start the fight.'}</p>
+      ${takeBox(choices)}${foeBox(foes, along)}<p class="note">${any ? 'Tap a map to go there.' : 'Tap a map to go there. Add foes on it, then start the fight.'}</p>
       ${block('Maps for this spot', g.bound, true)}${block(`Ready maps for ${terrainWords(choices.terrain)}`, g.fitting, false)}${none ? `<p class="note">No ready map is made for ${esc(terrainWords(choices.terrain))}. Any will do.</p>` : ''}${block(g.bound.length || g.fitting.length ? 'Other ready maps' : 'Ready maps', g.others, false)}
       ${drawing ? `<h4>Draw one now</h4>${foes.length ? '<p class="note">The fight waits while you paint it.</p>' : ''}<div class="at-acts at-ground">${DRAWN_ROWS.map((r) => btn('ground', r.name, { off, data: { key: r.key } })).join('')}</div>` : ''}
       <div class="at-acts">${btn('back', 'Back')}</div>`;
@@ -384,7 +397,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     else if (sel?.kind === 'pin') { const p = at.nodes[view]?.pins.find((x) => x.id === sel.id); if (!p) { sel = null; return drawCard(); } html = pinCard(p); }
     else html = at.journey ? journeyCard() : homeCard();
     if (html === drawn) return fill();
-    const f = card.contains(document.activeElement) ? document.activeElement : null, key = f && (f.dataset.in ? `[data-in="${f.dataset.in}"]` : f.dataset.ed ? `[data-ed="${f.dataset.ed}"]` : f.dataset.row ? `[data-row="${f.dataset.row}"][data-col="${f.dataset.col}"]` : f.dataset.at ? `[data-at="${f.dataset.at}"]${['id', 'pace', 'node', 'spot', 'route', 'row', 'monster', 'key', 'how', 'i'].filter((k) => f.dataset[k]).map((k) => `[data-${k}="${CSS.escape(f.dataset[k])}"]`).join('')}` : null);
+    const f = card.contains(document.activeElement) ? document.activeElement : null, key = f && (f.dataset.in ? `[data-in="${f.dataset.in}"]${f.dataset.in === 'take' ? `[data-id="${CSS.escape(f.dataset.id)}"]` : ''}` : f.dataset.ed ? `[data-ed="${f.dataset.ed}"]` : f.dataset.row ? `[data-row="${f.dataset.row}"][data-col="${f.dataset.col}"]` : f.dataset.at ? `[data-at="${f.dataset.at}"]${['id', 'pace', 'node', 'spot', 'route', 'row', 'monster', 'key', 'how', 'i'].filter((k) => f.dataset[k]).map((k) => `[data-${k}="${CSS.escape(f.dataset[k])}"]`).join('')}` : null);
     const more = !!card.querySelector('.at-more:not(.at-end)')?.open, ends = !!card.querySelector('.at-end')?.open, checks = !!card.querySelector('.at-checks')?.open, top = card.scrollTop;
     drawn = html; card.innerHTML = html; card.scrollTop = top; fill();
     if (more && card.querySelector('.at-more:not(.at-end)')) card.querySelector('.at-more:not(.at-end)').open = true;
@@ -714,7 +727,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     fight: (d) => openFight({ pin: d.pin ?? null, row: d.row === undefined ? null : Number(d.row) }),
     'foe-add': (d) => { sel.foes = addFoe(foesShown(S(), sel), d.monster); sel.q = ''; sel.wrong = ''; draw(); },
     'foe-more': (d) => { sel.foes = stepFoe(foesShown(S(), sel), Number(d.i), 1); sel.wrong = ''; draw(); },
-    'foe-less': (d) => { sel.foes = stepFoe(foesShown(S(), sel), Number(d.i), -1); sel.wrong = ''; draw(); },
+    'foe-less': (d) => { sel.foes = stepFoe(foesShown(S(), sel), Number(d.i), -1); sel.wrong = ''; if (!sel.foes.length && sel.how === 'hidden') sel.how = 'start'; draw(); },
     how: (d) => { sel.how = d.how; draw(); },
     close: (d) => { sel.close = d.close === 'true'; draw(); },
     ground: (d) => {
@@ -722,7 +735,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
       const r = own ? c && { entry: { kind: 'drawn', map: drawing.blank(own.grid) } } : rows && [...rows.bound, ...rows.fitting, ...rows.others].find((x) => x.key === d.key); if (!r) return;
       const wrong = (why) => { sel.wrong = why; card.scrollTop = 0; draw(); };
       if (busy()) return wrong('The table was still playing a turn. Tap again.');
-      const a = { ...fightAction(r.entry, { journey: !!at.journey, who: fighters(), foes: sel.foes, row: sel.row, shown: foesShown(S(), sel).length, how: sel.how, close: sel.close }), ...(d.stale ? { stale: d.stale } : {}) };
+      const a = { ...fightAction(r.entry, { journey: !!at.journey, who: fighters(), foes: sel.foes, row: sel.row, shown: foesShown(S(), sel).length, how: sel.how, close: sel.close, take: taken(c).map((e) => e.id) }), ...(d.stale ? { stale: d.stale } : {}) };
       // Asked of the engine on a copy, where the copy has the map: the transport alone holds the world file's maps.
       if (r.entry.kind !== 'place' && !a.bound) { const t = tryOut(a); if (!t.ok) return wrong(t.error); }
       // The table goes to the map and the atlas puts itself away; a fight aboard moves nobody, so the card goes back by itself.
@@ -762,7 +775,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     const b = ev.target.closest('[data-at]'); if (!b || b.disabled) return;
     (DO[b.dataset.at] ?? EDIT[b.dataset.at])?.(b.dataset, b);
   });
-  card.addEventListener('change', (ev) => { if (ev.target.dataset?.in === 'against') { against = ev.target.checked; draw(); } else if (ev.target.dataset?.in === 'keep') keep = ev.target.checked; });
+  card.addEventListener('change', (ev) => { if (ev.target.dataset?.in === 'against') { against = ev.target.checked; draw(); } else if (ev.target.dataset?.in === 'keep') keep = ev.target.checked; else if (ev.target.dataset?.in === 'take' && sel?.kind === 'fight') { sel.left[ev.target.checked ? 'delete' : 'add'](ev.target.dataset.id); sel.wrong = ''; draw(); } });
   card.addEventListener('input', (ev) => { if (ev.target.dataset?.in === 'rename' && sel?.kind === 'places') sel.name = ev.target.value; });
   // The monster search: only its results are drawn again, so the box keeps the keyboard and the caret.
   card.addEventListener('input', (ev) => { if (ev.target.dataset?.in !== 'foe' || sel?.kind !== 'fight') return; sel.q = ev.target.value; $('at-found').innerHTML = foundList(); });
@@ -1005,5 +1018,5 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
     b.disabled = false;
     if (wrong.length) tell(wrong); else open();
   };
-  return { sync, open, close, isOpen: () => shown, fresh, heard };
+  return { sync, open, close, isOpen: () => shown, fresh, heard, callFight };
 }

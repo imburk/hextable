@@ -4215,7 +4215,7 @@ const ST = initSettings({ prefs, ui: UI, themeId: () => themeId, setTheme, look:
 // Where the drawer covers the map, a DM tool that asks for a tap on the map closes it first.
 const closeDM = () => { D.close(); };
 $('dm-edit').addEventListener('click', closeDM);
-$('dm-start').onclick = () => { closeDM(); setMode({ kind: 'encounter' }); };
+$('dm-start').onclick = () => { closeDM(); if (!AT.callFight()) setMode({ kind: 'encounter' }); };   // no battle map: the "Fight here" chooser (#2405)
 // #2198: ending a fight with a foe still up, and a Long Rest (which closes an open Short Rest), ask with a second tap. A tap that only skips the beats asks nothing and changes nothing.
 $('dm-end').onclick = () => { if (skipping()) return; const go = () => act({ type: 'endEncounter' }); if (!foeStillUp(S)) { disarm($('dm-end')); return go(); } twoTap($('dm-end'), 'Tap again: end it, foes still up', '', go); };
 $('dm-place').onclick = () => { if (!selId) return toast('Select a creature first.'); closeDM(); armPlace(); };
@@ -4613,7 +4613,7 @@ $('adv-chip').onclick = () => {
   D.open('dm/scenes');
   requestAnimationFrame(() => requestAnimationFrame(() => ADV.back()));       // after the menu's own scroll to the section
 };
-const SC = initScenes({ act, toast, transport: () => T, state: () => S, isDM, startFight: () => { if (S.encounter) return; setMode({ kind: 'encounter' }); toast('Tap where the fight is: an open scene ends when it starts.', true); } });
+const SC = initScenes({ act, toast, transport: () => T, state: () => S, isDM, startFight: () => { if (S.encounter || AT.callFight()) return; setMode({ kind: 'encounter' }); toast('Tap where the fight is: an open scene ends when it starts.', true); } });
 const TC = initTableControls({ act, getState: () => S, isDM, toast, busy: () => TL.pace === 'wait' && TL.busy(), onStill: (cb) => { TL.whenIdle().then(cb); }, isSolo: () => !!T?.solo, ownMap: (size) => workshopMap(undefined, size), ownKey: WORKSHOP_KEY });       // #2012: a table rule chosen while the monsters' beats play is held, not dropped, and sent when the timeline is still
 const RP = initReactionPrompt({ act, state: () => shownState(S), isDM, undo: () => T?.undo?.(),
   bring: (id, px) => { rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // #1824: on a phone the creature a question speaks of is brought into the map above its card

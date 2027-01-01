@@ -2,7 +2,7 @@
 // The client imports the rules as ./shared, so the test lays the two side by side in a temporary folder.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, cpSync, rmSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, cpSync, rmSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -144,4 +144,42 @@ test('the foes are asked for close only where some are named (#2367)', () => {
   assert.equal(FH.fightAction(entry, { foes: [{ monster: 'wolf', count: 1 }], shown: 1, close: true }).close, true);
   assert.equal(FH.fightAction(entry, { shown: 1, close: false }).close, undefined);
   assert.equal(FH.fightAction(entry, { shown: 0, close: true }).close, undefined);
+});
+
+// #2405: those the DM placed at the spot come along, and "Call for initiative" opens this chooser where there is no battle map.
+test('those at the spot are listed and taken along: not the party, the dead, or one at another pin; unticked ones stay; the engine takes the action', () => {
+  const { s, ok } = game();
+  ok({ type: 'jump', pin: 'p-tavern' });
+  const add = (monster, r) => { ok({ type: 'spawn', monster, at: { q: 0, r } }); return Object.values(s.entities).at(-1); };
+  const a = add('goblin-warrior', 3), b = add('goblin-warrior', 5), c = add('wolf', 7), d = add('wolf', 9);
+  (s.world.at ??= {})[c.id] = 'elsewhere'; d.dead = true;
+  const choices = fightChoices(s), list = FH.takeable(s, choices);
+  assert.deepEqual(list.map((e) => e.id), [a.id, b.id]);
+  assert.equal(FH.takesText(list), `Takes along: ${a.name}, ${b.name}`); assert.equal(FH.takesText([]), 'Takes along: nobody');
+  const entry = rows(s).others[0].entry;
+  const act = FH.fightAction(entry, { take: [a.id], close: true });
+  assert.deepEqual([act.take, act.close, act.start, act.hidden], [[a.id], true, undefined, undefined]);
+  assert.equal(FH.fightAction(entry, { take: [a.id], how: 'hidden' }).start, false);
+  assert.equal(FH.fightAction(entry, {}).take, undefined);
+  assert.equal(FH.fightAction({ kind: 'aboard' }, { journey: true, take: [a.id] }).take, undefined);
+  ok(act);
+  assert.ok(s.entities[a.id] && !s.entities[b.id] && s.encounter);
+  assert.deepEqual(FH.takeable(s, fightChoices(s)), [], 'on a battle map nobody is taken');
+});
+
+test('"Call for initiative" asks the atlas for the chooser first, from the DM panel and from a scene', () => {
+  const app = readFileSync(join(here, '../app.js'), 'utf8'), atlas = readFileSync(join(here, '../atlas.js'), 'utf8');
+  assert.match(app, /\$\('dm-start'\)\.onclick = [^\n]*if \(!AT\.callFight\(\)\) setMode\(\{ kind: 'encounter' \}\)/);
+  assert.match(app, /startFight: \(\) => \{ if \(S\.encounter \|\| AT\.callFight\(\)\) return;/);
+  assert.match(atlas, /function callFight\(\) \{\n\s+if \(!at \|\| !isDM\(\) \|\| fight\(\) \|\| !S\(\)\.map\?\.holding \|\| !fightChoices\(S\(\)\)\) return false;\n\s+open\(\); openFight\(\);/);
+});
+
+test('on a journey, whoever was added on the road is listed and goes along to the fight beside it', () => {
+  const { s, ok } = game((p) => { Object.assign(p.routes[0], { terrain: 'forest', road: true }); p.routes[0].encounters.roll = 'dm'; });
+  ok({ type: 'loadMap', node: 'keep' }); ok({ type: 'journey', route: 'road' });
+  ok({ type: 'spawn', monster: 'goblin-warrior', at: { q: 0, r: 3 } });
+  const a = Object.values(s.entities).at(-1), choices = fightChoices(s), list = FH.takeable(s, choices);
+  assert.deepEqual(list.map((e) => e.id), [a.id]);
+  ok(FH.fightAction({ kind: 'stock', stock: 'forest-road' }, { journey: true, foes: null, take: [a.id] }));
+  assert.ok(s.entities[a.id] && s.encounter);
 });
