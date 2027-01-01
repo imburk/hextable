@@ -193,11 +193,13 @@ export default async function joinchar(browser, url) {
         await dm.setViewportSize({ width: 1280, height: 800 });
         await dm.check('#rc-ack');
         await wait(dm, () => document.querySelector('#rc-why').hidden);
+        if ((await dm.inputValue('#rc-name')) !== 'Kerrin 2') throw new Error('no name to tell the two apart is offered');       // #2409
         await dm.click('#rc-accept'); await waitShown(dm, '#rc-review', false);
         await waitShown(two, '#rc-outcome');
+        await wait(dm, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Kerrin 2'));
         const t = await two.textContent('#rc-outcome');
         if (!/You were admitted with Oath of the Tin Cup/.test(t)) throw new Error(`the outcome says ${t}`);
-        const sub = await dm.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.name === 'Kerrin' && e.sheet?.class === 'paladin')?.sheet.subclass);
+        const sub = await dm.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.name === 'Kerrin 2' && e.sheet?.class === 'paladin')?.sheet.subclass);
         if (sub !== 'hb-tin-oath-of-the-tin-cup') throw new Error(`admitted with ${sub}`);
       });
 
