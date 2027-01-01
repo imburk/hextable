@@ -68,7 +68,7 @@ const CREATURE_ACTS = new Set([
   "companionOrder", "command", "dismiss", "recall", "wield",
   "check", "escape", "feature", "hide", "letGo", "search", "secondWind", "stabilize", "use", "legendary",
   "respell",                                      // the character changes its own spells after a rest (#2126): the creature doing something, the safe side
-  "dash", "disengage", "dismount", "follow", "forgoMove", "mount", "move", "stand", "buy", "chipIn", "sell", "take",
+  "dash", "disengage", "dismount", "follow", "forgoMove", "mount", "move", "stand", "buy", "chipIn", "sell", "take", "exchange",
 ]);
 const FILES = readdirSync(new URL("../src/engine/", import.meta.url)).filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
 function actorKeyed(file) {

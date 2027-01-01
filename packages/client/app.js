@@ -96,6 +96,7 @@ import { initHandouts } from './handouts.js';
 import { initDmNotes } from './dmnotes.js';
 import { askedToHaggle, boughtWords, dmShop, echoesOf, initShop, jointWords, quotedWords, shopWords, soldWords, tookWords } from './shop.js';
 import { initShopsDM } from './shops-dm.js';
+import { changedWords } from './changecoins.js';
 import { initMarkets } from './markets.js';
 import { middleOf, outlines } from './shopareas.js';
 import { initAdventurePanel } from './adventurepanel.js';
@@ -1288,7 +1289,7 @@ function words(ev) {
       if (!ev.taken) return [`${n(ev.id)} receives ${ev.item}.`];
       return [goneWords(n(ev.id), ev, off, T.solo || isDM() ? 0 : stillHeld(S, ev, (x) => CONTENT.items[x.item] && itemName(CONTENT.items[x.item], x)))];       // #2095
     }
-    case 'coins': { if (ev.why === 'spell') return [spentCoinWords(n(ev.id), ev)]; if (ev.why !== 'dm' && ev.why !== 'loot') return null; const c = Object.entries(ev.taken ?? ev.given ?? {}).map(([k, v]) => `${v.toLocaleString('en')} ${k.toUpperCase()}`).join(', '); return [ev.taken ? `${n(ev.id)} loses ${c}.` : `${n(ev.id)} receives ${c}.`]; }
+    case 'coins': { if (ev.why === 'spell') return [spentCoinWords(n(ev.id), ev)]; if (ev.why === 'exchange') return [changedWords(ev, n)]; if (ev.why !== 'dm' && ev.why !== 'loot') return null; const c = Object.entries(ev.taken ?? ev.given ?? {}).map(([k, v]) => `${v.toLocaleString('en')} ${k.toUpperCase()}`).join(', '); return [ev.taken ? `${n(ev.id)} loses ${c}.` : `${n(ev.id)} receives ${c}.`]; }
     case 'bought': return [boughtWords(ev, n, S.shops)];       // #2120
     case 'sold': return [soldWords(ev, n, S.shops)];
     case 'jointOpened': case 'pledged': case 'jointEnded': { const w = jointWords(ev, n, S.shops); return w && [w]; }

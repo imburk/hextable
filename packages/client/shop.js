@@ -4,6 +4,7 @@
 // `formatCp` and `formatCoins`, and whether Buy goes through is asked of `apply()` itself on a copy (`buyWhy`).
 // Opening, showing and closing shops, and the markets, are the DM's tools of stage P6, not here.
 import { escStrict as esc } from './esc.js';
+import { changeAction, changeForm, changeHtml, fewestAction, paintChange } from './changecoins.js';
 import { apply, clockText, marketEnv, ownerOf, placeProblem } from './shared/engine.js';
 import { viewShops } from './shared/view.js';
 import { COINS, formatCoins, formatCp, gearThing, haggleDc, parsePrice, purseCp, settle } from './shared/market.js';
@@ -323,7 +324,7 @@ export const sameTap = (at, sent, answered) => at - sent < (answered ? DOUBLE_MS
 // `row`: the menu's row; `foldMenu` puts the menu away; `busy()` is true when a tap only skipped what is playing (app.js `skippedBy`).
 export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, name = (id) => id, selected, foldMenu, busy, assetUrl, pan = null }) {
   const $ = (id) => document.getElementById(id), wrap = $('shop'), note = $('shop-toast'), row = $('menu-shops');
-  let selling = false, sellMemo = null, open = null, who = null, line = null, qty = 1, want = {}, pledge = {}, apart = new Set(), hag = {}, find = {}, drawn = [], from = null, told = null, timer = null, sent = 0, answered = true;
+  let selling = false, changing = false, cc = {}, sellMemo = null, open = null, who = null, line = null, qty = 1, want = {}, pledge = {}, apart = new Set(), hag = {}, find = {}, drawn = [], from = null, told = null, timer = null, sent = 0, answered = true;
   const asks = new Map();                                   // "shop:line:creature" -> the skill asked for: who waits for the DM's word on a price
   const askKey = (shop, l, e) => `${shop}:${l}:${e}`;
   const failed = new Map();                                 // "shop:line:creature" -> the game minute their failed haggle's day is up
@@ -370,6 +371,11 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
       ${j.pay ? `<div class="sh-buy"><button type="button" class="sh-go" data-sh="pay"${j.pay.why ? ' disabled' : ''}>Pay</button><button type="button" data-sh="calloff">${j.cancel.words}</button></div>${j.pay.why ? `<p class="sh-why">${esc(j.pay.why)}</p>` : ''}` : ''}
       ${p ? `<div class="sh-coinsin">${PLEDGE_KINDS.map((k) => `<label>${k.toUpperCase()} <input id="sh-p-${esc(j.id)}-${k}" data-pledge="${k}" type="number" inputmode="numeric" min="0" value="${esc(pledge[j.id]?.[k] ?? '')}" placeholder="0"></label>`).join('')}</div>
       <div class="sh-buy"><button type="button" class="sh-go" data-sh="pledge"${p.why ? ' disabled' : ''}>${esc(p.words)}</button>${j.had ? '<button type="button" data-sh="unpledge">Take it back</button>' : ''}</div><p class="sh-why" data-pwhy${p.action.share && p.why ? '' : ' hidden'}>${esc(p.why)}</p>` : ''}</section>`; }).join('');
+  // Change coins (#2417): why the table would refuse each of its two buttons, asked of the engine on a copy as the other buttons are.
+  function ccWhy(s, shop, e) {
+    const why = (action) => whyOf(ask(s, shop, shop.lines, action, me()));
+    return { refused: why(changeAction(who, changeForm(e.coins, cc), shop.id)), fewRefused: why(fewestAction(who, shop.id)) };
+  }
   function draw() {
     const shop = shopNow(); if (!shop) return close();
     const s = state(), mine = shoppers(s, me(), isDM());
@@ -389,7 +395,8 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
       ${shop.dm ? `<p class="sh-only${shop.shown === 'all' || shop.shown?.length && shop.shown !== 'none' ? '' : ' hid'}">${esc(shownWords(shop.shown))}</p>${shop.shown === 'all' || (Array.isArray(shop.shown) && shop.shown.length) ? '' : '<div class="sh-only sh-showrow"><button type="button" data-sh="showall">Show to players</button></div>'}${shop.real.notes ? `<p class="sh-only hid">Your notes, hidden from players: ${esc(shop.real.notes)}</p>` : ''}` : ''}
       ${shop.blurb ? `<p class="sh-blurb">${esc(shop.blurb)}</p>` : ''}
       <div class="sh-purse">${mine.length > 1 ? `<select id="sh-who" aria-label="${loot ? 'Who takes it' : 'Who is buying'}">${mine.map((x) => `<option value="${esc(x.id)}"${x.id === who ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : `<b>${esc(e?.name ?? 'No character')}</b>`}
-        ${e ? `<span id="sh-coins">${esc(purseText(e))}</span>${loot ? '' : `<span class="sh-tabs" role="group" aria-label="Buy or sell"><button type="button" data-sh="buying" aria-pressed="${!selling}">Buy</button><button type="button" data-sh="selling" aria-pressed="${selling}">Sell</button></span>`}` : ''}</div>
+        ${e ? `<span id="sh-coins">${esc(purseText(e))}</span>${loot ? '' : `<button type="button" data-sh="change" aria-expanded="${changing}">Change coins</button><span class="sh-tabs" role="group" aria-label="Buy or sell"><button type="button" data-sh="buying" aria-pressed="${!selling}">Buy</button><button type="button" data-sh="selling" aria-pressed="${selling}">Sell</button></span>`}` : ''}</div>
+      ${changing && e && !loot ? `<div class="sh-change">${changeHtml('sh', e.coins, cc, ccWhy(s, shop, e))}</div>` : ''}
       ${!place ? '' : pan && shop.area ? `<button type="button" class="sh-place" data-sh="pan"><span>${esc(place)}</span> <u>Show on the map</u></button>` : `<p class="sh-place">${esc(place)}</p>`}
       ${joint ? `<div class="sh-joints">${joint}</div>` : ''}
       ${seek ? `<div class="sh-find"><input id="sh-find" type="search" placeholder="Search" aria-label="Search the shelf" autocomplete="off" value="${esc(find.text ?? '')}"><div class="sh-kinds" role="group" aria-label="Kinds">${kinds.map((k) => `<button type="button" id="sh-k-${esc(k)}" data-kind="${esc(k)}" aria-pressed="${find.kind === k}">${esc(kindWord(k))}</button>`).join('')}</div></div>` : ''}
@@ -419,7 +426,7 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
   function show(id, at = null) {
     if (!now().some((x) => x.id === id) || state().encounter) return;
     from = document.activeElement; hush(); foldMenu();
-    open = id; selling = false; line = null; qty = 1; want = {}; pledge = {}; apart.clear(); hag = {}; find = {}; who = at?.who ?? null; line = at?.line ?? null; wrap.hidden = false;
+    open = id; selling = false; changing = false; cc = {}; line = null; qty = 1; want = {}; pledge = {}; apart.clear(); hag = {}; find = {}; who = at?.who ?? null; line = at?.line ?? null; wrap.hidden = false;
     draw(); $('sh-name')?.focus({ preventScroll: true });
   }
   function close() {
@@ -441,6 +448,8 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
     const h = ev.target.closest('[data-hag]')?.dataset.hag;
     if (h) return send((s, shop) => { const t = haggleTools(s, shop, refOf(), who, hag, me()), go = h === 'set' ? t.set(hag.price) : t[h]; if (go.why) toast(go.why); return go; });
     if (ev.target === wrap) return close();
+    const c = ev.target.closest('button[data-xc]')?.dataset.xc;
+    if (c) return send((s, shop) => ({ why: '', action: c === 'fewest' ? fewestAction(who, shop.id) : changeAction(who, changeForm(s.entities[who]?.coins, cc), shop.id) }));
     const item = ev.target.closest('[data-line]'), b = ev.target.closest('[data-sh]');
     if (item) { line = item.dataset.line; qty = 1; want = {}; hag = {}; draw(); wrap.querySelector(`[data-line="${CSS.escape(line)}"]`)?.scrollIntoView({ block: 'nearest' }); return; }
     const kind = ev.target.closest('[data-kind]')?.dataset.kind;
@@ -449,6 +458,7 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
     if (b.dataset.sh === 'close') close();
     else if (b.dataset.sh === 'pan') { const area = shopNow()?.area; close(); if (area) pan(area); }       // the storefront covers the map: it closes, and the map shows the place
     else if (b.dataset.sh === 'back') back();
+    else if (b.dataset.sh === 'change') { changing = !changing; cc = {}; line = null; qty = 1; draw(); }       // the line takes the detail's room on a phone
     else if (b.dataset.sh === 'buying' || b.dataset.sh === 'selling') { selling = b.dataset.sh === 'selling'; line = null; qty = 1; find = {}; draw(); }
     else if (b.dataset.sh === 'less' || b.dataset.sh === 'more') { qty += b.dataset.sh === 'more' ? 1 : -1; draw(); }
     else if (b.dataset.sh === 'go') {
@@ -468,13 +478,17 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
       send((s, shop) => { const j = jointRows(s, shop, who, me(), mayAct()).find((x) => x.id === jid); return !j ? null : k === 'pay' ? j.pay : k === 'calloff' ? j.cancel : k === 'pledge' ? pledgeButton(s, shop, jid, who, pledge[jid], me()) : { why: '', action: { type: 'chipIn', actor: who, shop: shop.id, joint: jid, share: 0 } }; });
     }
   });
-  wrap.addEventListener('change', (ev) => { if (ev.target.id === 'sh-skill') { hag.skill = ev.target.value; draw(); } if (ev.target.id === 'sh-who') { who = ev.target.value; draw(); } const x = ev.target.dataset.share; if (x) { if (ev.target.checked) apart.delete(x); else apart.add(x); draw(); } });
+  wrap.addEventListener('change', (ev) => { if (ev.target.id === 'sh-skill') { hag.skill = ev.target.value; draw(); } if (ev.target.id === 'sh-who') { who = ev.target.value; cc = {}; draw(); } const k = ev.target.dataset.xc; if (k === 'from') { cc = { from: ev.target.value, to: cc.to }; draw(); } if (k === 'to') { cc.to = ev.target.value; draw(); } const x = ev.target.dataset.share; if (x) { if (ev.target.checked) apart.delete(x); else apart.add(x); draw(); } });
   // Typing how many coins changes the button's words and reason in place, so the field under the finger is not drawn again.
   wrap.addEventListener('input', (ev) => {
     if (ev.target.id === 'sh-find') {                       // the cards are hidden where they stand, so the box under the finger is not drawn again
       find.text = ev.target.value;
       for (const r of drawn) wrap.querySelector(`[data-line="${CSS.escape(r.id)}"]`).closest('li').hidden = !wanted(r, find);
       $('sh-none').hidden = drawn.some((r) => wanted(r, find)); delete wrap.dataset.sig; return;
+    }
+    if (ev.target.dataset.xc === 'n') {                     // the words and buttons change in place, under the box being typed in
+      cc.n = ev.target.value;
+      const s = state(), e = s.entities[who]; paintChange(wrap.querySelector('.sh-change'), e.coins, cc, ccWhy(s, shopNow(), e)); delete wrap.dataset.sig; return;
     }
     if (ev.target.id === 'sh-dc') { hag.dc = ev.target.value; delete wrap.dataset.sig; return; }
     if (ev.target.id === 'sh-price') { hag.price = ev.target.value; delete wrap.dataset.sig; return; }
@@ -517,6 +531,8 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
     }
     if ((evs ?? []).some((ev) => ['bought', 'sold', 'took'].includes(ev.type) && (ev.id === who || ev.split))) { answered = true; qty = 1; want = {}; }
     { const got = gotWords(evs, isPlayer() ? shoppers(state(), me(), false) : [], name, now()); if (got) toast(got); }
+    const changed = (evs ?? []).some((ev) => ev.type === 'coins' && ev.why === 'exchange' && ev.id === who);
+    if (changed) { answered = true; changing = false; cc = {}; if (open !== null) draw(); }       // done: the line closes
     for (const ev of evs ?? []) {
       if (ev.type === 'jointOpened' && ev.buyer === who) { answered = true; line = null; }       // the strip says the rest
       if (ev.type === 'pledged' && ev.who === who) { answered = true; delete pledge[ev.joint]; }

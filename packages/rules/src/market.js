@@ -108,6 +108,46 @@ export function change(cp) {
   return out;
 }
 
+// Changing coins (#2417), at the Coin Values and with no fee: `n` coins of the kind `from` into coins of the kind `to`. Only as many are taken as make
+// whole coins (57 GP into PP takes 50 and gives 5 PP). Never into electrum, which a shop need not hold; out of it is fine.
+// Returns { ok: true, taken, given, purse } (`taken` and `given` are the coins that left and came in), or { ok: false, error } and nothing has moved.
+const tooMany = () => `A purse holds at most ${group(PURSE_MOST)} coins of a kind.`;
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+export function exchange(purse, from, n, to) {
+  const have = cleanPurse(purse);
+  if (!have) return { ok: false, error: 'The purse is not a purse.' };
+  if (!COINS.includes(from) || !COINS.includes(to)) return { ok: false, error: 'Name the coins: cp, sp, ep, gp or pp.' };
+  if (to === 'ep') return { ok: false, error: 'Coins are not changed into EP: a shop need not hold it.' };
+  if (from === to) return { ok: false, error: 'Choose two different coins.' };
+  if (!whole(n, 1, PURSE_MOST)) return { ok: false, error: 'How many: a whole number from 1.' };
+  const K = from.toUpperCase(), held = have[from] ?? 0;
+  if (n > held) return { ok: false, error: held ? `There ${held === 1 ? 'is' : 'are'} only ${group(held)} ${K} to change.` : `There is no ${K} to change.` };
+  const unit = COIN_CP[to] / gcd(COIN_CP[from], COIN_CP[to]), used = n - (n % unit);      // the fewest of `from` that make whole coins of `to`
+  if (!used) return { ok: false, error: `It takes ${group(unit)} ${K} to make ${group((unit * COIN_CP[from]) / COIN_CP[to])} ${to.toUpperCase()}.` };
+  const given = { [to]: (used * COIN_CP[from]) / COIN_CP[to] }, after = addCoins(have, given);
+  if (!after || after[to] > PURSE_MOST) return { ok: false, error: tooMany() };
+  after[from] -= used;
+  if (!after[from]) delete after[from];
+  return { ok: true, taken: { [from]: used }, given, purse: after };
+}
+// The whole purse in the fewest coins `change` makes. Refused when that would not be fewer coins than are held (electrum, which `change` never gives,
+// can be the fewer). Same answer shape as `exchange`.
+export function fewest(purse) {
+  const have = cleanPurse(purse);
+  if (!have) return { ok: false, error: 'The purse is not a purse.' };
+  if (!Object.keys(have).length) return { ok: false, error: 'There are no coins to change.' };
+  const next = change(purseCp(have)), count = (p) => COINS.reduce((s, k) => s + (p[k] ?? 0), 0);
+  if (count(next) >= count(have)) return { ok: false, error: 'These are already the fewest coins.' };
+  if (COINS.some((k) => (next[k] ?? 0) > PURSE_MOST)) return { ok: false, error: tooMany() };
+  const taken = {}, given = {};
+  for (const k of COINS) {
+    const d = (next[k] ?? 0) - (have[k] ?? 0);
+    if (d < 0) taken[k] = -d;
+    else if (d > 0) given[k] = d;
+  }
+  return { ok: true, taken, given, purse: next };
+}
+
 // Pays `cp` out of a purse. By default from the smallest coins up, taking of each kind only what is still needed (so a kind is taken
 // as far as the price needs, rounded up to a whole coin); the overpayment comes back as change in the largest coins. `named` ({ gp: 5 })
 // pays with exactly those coins, which the purse must hold and which must cover the price. The purse given is not changed.

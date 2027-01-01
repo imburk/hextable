@@ -133,6 +133,8 @@ export const handShape = (side, used, get) => (side === used ? get(true) : null)
 
 // How much a model may hold in memory before one nobody uses is freed (Decision 5): three quarters of renderer.md's 64 and 256 MB.
 export const modelBudget = (phone) => (phone ? 48 : 192) * 1024 * 1024;
+// What the models creatures are drawn with hold in memory, each file once: `entries` are the loaded entries of their figures and of what is in their hands (an entry still loading, or none, is nothing).
+export const bytesOf = (entries) => [...new Set(entries)].reduce((n, e) => n + (e?.state === 'ready' ? e.bytes : 0), 0);
 // Every texture a material holds (any property that is a texture: map, normal, emissive, roughness, occlusion, and what the KHR_materials_* extensions add), once each.
 export function texturesOf(material, into = new Set()) {
   for (const m of Array.isArray(material) ? material : [material]) {
@@ -364,6 +366,29 @@ export class Puppet {
     h.entry.users = Math.max(0, (h.entry.users ?? 1) - 1);
     const held = [other, this.held.l, this.held.r];
     for (const m of h.srcs) if (!held.some((x) => x?.srcs.has(m)) && !this.meshes.some((o) => o.material === this.mats.get(m))) { this.mats.get(m)?.dispose(); this.mats.delete(m); }       // two of one weapon share their materials, and a pack may name the figure's own file
+  }
+  // About `n` points of the figure as it is posed now, in the model's own space ([x, y, z, ...]; what it holds is not counted): where its body is, for a renderer that keeps a lying one in its space (#2416).
+  points(n = 160) {
+    this.root.updateMatrixWorld(true);
+    const back = this.root.matrixWorld.clone().invert(), v = this.root.position.clone(), seen = this.meshes.filter((m) => m.visible), out = [];
+    const step = Math.max(1, Math.floor(seen.reduce((t, m) => t + m.geometry.attributes.position.count, 0) / n));
+    for (const m of seen) for (let i = 0; i < m.geometry.attributes.position.count; i += step) { m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld).applyMatrix4(back); out.push(v.x, v.y, v.z); }
+    return out;
+  }
+  // The same in the pose it lies in, whatever it is doing now: `fallen`, the end of its fall, else its idle pose (a renderer tips that one over). Its own pose is put back.
+  restPoints(fallen) {
+    const beat = fallen && this.has('die') ? 'die' : 'idle', c = clipFor(this.def.clips, beat), clip = c && this.entry.clips.get(c.name);
+    if (!clip) return this.points();
+    const kept = (this.rests ??= new Map());
+    if (kept.get(beat)?.clip !== clip) {
+      const THREE = this.THREE, mixer = new THREE.AnimationMixer(this.body), a = mixer.clipAction(clip);
+      a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.play();
+      a.time = beat === 'die' && !c.reverse ? clip.duration : 0;
+      mixer.update(0);
+      kept.set(beat, { clip, pts: this.points() });
+      mixer.stopAllAction(); mixer.uncacheRoot(this.body);
+    }
+    return kept.get(beat).pts;
   }
   has(beat) { return !!clipFor(this.def.clips, beat); }
   hasClip(name) { return this.entry.clips.has(name); }

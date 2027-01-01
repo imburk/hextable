@@ -185,7 +185,7 @@ export function aloftIn(s, e) {
 export const concealedIn = (s, e) => concealed(s.map, e, (c) => aloftIn(s, c));
 
 // ---------- memory ----------
-// map.seen = { tiles: { [level]: ["q,r", ...] }, objects: { [id]: state }, at: { [id]: { q, r } } }: the tiles the party has
+// map.seen = { tiles: { [level]: ["q,r", ...] }, objects: { [id]: state }, at: { [id]: { q, r, turn? } } }: the tiles the party has
 // made out, and each thing as it was, and where, when last seen (#1291: a loose object pushed out of view is sent where it was last
 // seen, never where it went; one without a place here, from a record made by hand, is taken to be where it is). It only grows, except
 // when the DM clears it (the `forget` map edit) or the party sees the place it remembers empty. Kept in the game state so that it survives a reload and is the same for all.
@@ -201,7 +201,12 @@ export function memoryOf(map) {
 // A thing as the party knows it, for a check a player is refused by: as it is in view or under `rooms`, else as last seen (a refusal for where it really is would tell where it went).
 export const knownAs = (s, o) => (sightRule(s) === 'rooms' || partyView(s).objects.has(o.id) ? o : rememberedAs(s.map, o));
 // The thing as players are sent it while the party cannot see it: where it was last seen (`o.at` if no place was kept).
-export const rememberedAs = (map, o) => { const a = map.seen?.at?.[o.id]; return a ? { ...o, at: a } : o; };
+export const rememberedAs = (map, o) => {
+  const a = map.seen?.at?.[o.id];
+  if (!a) return o;
+  const { turn: seen, ...at } = a, { turn: _since, ...thing } = o;       // the way it faced then, never a turn made since (#2415); `at` stays q and r
+  return { ...thing, at, ...(seen && { turn: seen }) };
+};
 // May players be sent this tile? Its region (if any) is revealed and, under the light rule, the party has made it out.
 export function tileSent(s, levelId, h, rule = sightRule(s)) {
   if (!shown(s.map, levelId, h)) return false;
@@ -299,7 +304,7 @@ export function remember(s) {
   const kept = sets.get(map.seen);
   if (kept) kept.n = Object.values(map.seen.tiles).reduce((a, l) => a + l.length, 0);       // the sets were added to in step
   for (const o of map.objects) {
-    const keep = () => { map.seen.objects[o.id] = o.state; map.seen.at[o.id] = { q: o.at.q, r: o.at.r }; };
+    const keep = () => { map.seen.objects[o.id] = o.state; map.seen.at[o.id] = { q: o.at.q, r: o.at.r, ...(o.turn && { turn: o.turn }) }; };
     if (pv.objects.has(o.id)) { keep(); continue; }
     if (map.seen.objects[o.id] !== undefined) {
       // Out of view. Where the party last saw it is in view now and it is not there: they see that it is gone from there, so they are no longer sent it

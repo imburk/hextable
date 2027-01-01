@@ -242,6 +242,16 @@ async function things(browser, url, label, opts) {
         await calm(page); await sleep(800);
         if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/models-things-${touch ? 'phone' : 'desktop'}.png` });
       });
+      // #2415: a turned thing is drawn turned, the object's degrees added to the model's own (the torch's 90).
+      await run.do('turning a thing turns its model', async () => {
+        await page.evaluate(() => { const h = window.hextable; h.act({ type: 'mapEdit', ops: h.state.map.objects.filter((o) => o.id === 'sm-chest' || o.id === 'sm-fire').map((o) => ({ op: 'object', object: { ...o, turn: 120 } })) }); });
+        await wait(page, () => { const t = window.__R().things; return t?.looks.get('sm-fire')?.turn === 210 && t.looks.get('sm-chest')?.turn === 120 && t.looks.get('sm-pew')?.turn === 0; });
+        await calm(page); await sleep(800);
+        // Each copy of the chest's file: the file's front (+Z) as it is drawn. The chest is turned 120 degrees; the pew, the same file, not at all.
+        const fronts = await page.evaluate(() => { const held = [...window.__R().things.held.values()], out = []; for (const h of held) for (const p of h.parts) for (let i = 0; p.mesh && i < p.mesh.count; i++) { const m = p.mesh.instanceMatrix.array; out.push((Math.round((Math.atan2(m[i * 16 + 8], m[i * 16 + 10]) * 180) / Math.PI) + 360) % 360); } return [...new Set(out)].sort((a, b) => a - b); });
+        if (fronts.join() !== '0,120,210') throw new Error(`the copies face ${fronts}`);
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/models-turned-${touch ? 'phone' : 'desktop'}.png` });
+      });
       await run.do('Models off: the markers are back', async () => {
         await page.evaluate(() => window.__R().setModelsMode('off'));
         await calm(page); await sleep(500);

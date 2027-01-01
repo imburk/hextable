@@ -6,6 +6,8 @@ import { CONTENT } from './shared/content/index.js';
 import { DAMAGE_TYPES } from './shared/content/schema.js';
 import { itemBase } from './shared/derive.js';
 import { esc } from './esc.js';
+import { changeAction, changeForm, changeHtml, fewestAction, paintChange } from './changecoins.js';
+import { formatCoins } from './shared/market.js';
 
 export const MAX_COUNT = 20;            // copies of one item in one go (a sheet holds 60 magic items at most)
 export const COIN_KINDS = ['cp', 'sp', 'ep', 'gp', 'pp'];
@@ -173,9 +175,23 @@ export function initGivePanel({ host, state, act, selected, toast }) {
       ${COIN_KINDS.map((k) => `<label class="assign gv-coin">${k.toUpperCase()} <input type="number" data-coin="${k}" min="0" max="${COIN_MOST}" step="1" inputmode="numeric" placeholder="0"></label>`).join('')}
     </div>
     <p class="note gv-says" id="gv-says" role="status"></p>
-    <div class="row"><button type="button" id="gv-go" class="primary">Give</button></div>`;
+    <div class="row"><button type="button" id="gv-go" class="primary">Give</button></div>
+    <div id="gv-change" class="gv-block" hidden></div>`;
 
   const whoName = () => state()?.entities?.[f.who]?.name ?? '';
+  // Change coins (#2417): the selected hero's own purse, under what is given. `cc` is the open line's form, null when it is shut; `ccFor` whose it is.
+  let cc = null, ccFor = null, ccDrawn = '';
+  const hero = () => { const e = state()?.entities?.[f.who]; return f.mode === 'coins' && f.to === 'selected' && e && heroes(state()).includes(e) ? e : null; };
+  const changer = () => {
+    const box = $('gv-change'), e = hero();
+    if (ccFor !== (e?.id ?? null)) { cc = null; ccFor = e?.id ?? null; }
+    box.hidden = !e;
+    const html = !e ? '' : `<button type="button" id="gv-xc-open" aria-expanded="${!!cc}">Change coins</button>${cc ? `<p class="note">${esc(e.name)} has ${esc(formatCoins(e.coins))}.</p>${changeHtml('gv', e.coins, cc)}` : ''}`;
+    if (html === ccDrawn) return;
+    const had = box.contains(document.activeElement) ? document.activeElement.id : '';
+    box.innerHTML = ccDrawn = html;
+    if (had) box.querySelector(`#${had}`)?.focus({ preventScroll: true });
+  };
   const says = () => {
     const S = state(), has = !!S?.entities?.[f.who], hs = heroes(S), sel = f.to === 'selected';
     $('gv-says').textContent = words(f, S);
@@ -184,6 +200,7 @@ export function initGivePanel({ host, state, act, selected, toast }) {
     const put = (el, t) => { if (el.textContent !== t) el.textContent = t; };
     put($('gv-who'), sel ? (has ? `Giving to ${whoName()}. Select someone else on the map to change.` : 'Select a creature first.') : hs.length ? `Giving to ${hs.map((h) => h.name).join(', ')}.` : 'There are no heroes to give to.');
     const opt = $('gv-to').options[0]; put(opt, has ? `The selected creature: ${whoName()}` : 'The selected creature');
+    changer();
   };
   const results = () => {
     const box = $('gv-results'), list = f.pack ? [] : search(f.q).filter((x) => low(x.name) !== low(f.q));
@@ -207,15 +224,24 @@ export function initGivePanel({ host, state, act, selected, toast }) {
     if (t.id === 'gv-q') { f.q = t.value; f.pack = ''; results(); needsDraw(); says(); }
     else if (t.id === 'gv-count') { f.count = t.value === '' ? '' : Number(t.value); says(); }
     else if (t.dataset.coin) { f.coins[t.dataset.coin] = t.value; says(); }
+    else if (t.dataset.xc === 'n') { cc.n = t.value; paintChange($('gv-change'), hero().coins, cc); ccDrawn = ''; }       // the box typed in is not drawn again
   });
   host.addEventListener('change', (ev) => {
     const t = ev.target;
     if (t.dataset.need) { f[t.dataset.need] = t.value; says(); }
+    else if (t.dataset.xc === 'from') { cc = { from: t.value, to: cc.to }; changer(); }
+    else if (t.dataset.xc === 'to') { cc.to = t.value; changer(); }
     else if (t.id === 'gv-to') { f.to = GIVE_TO.some(([v]) => v === t.value) ? t.value : 'selected'; says(); }
   });
   host.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.id === 'gv-q') { ev.preventDefault(); ev.target.blur(); } });
   host.addEventListener('click', (ev) => {
     const b = ev.target.closest('button'); if (!b || !host.contains(b)) return;
+    if (b.id === 'gv-xc-open') { cc = cc ? null : {}; return changer(); }
+    if (b.dataset.xc) {
+      const e = hero(); if (!e) return;
+      if (act(b.dataset.xc === 'fewest' ? fewestAction(e.id) : changeAction(e.id, changeForm(e.coins, cc)))) { cc = null; changer(); }     // done: the line closes
+      return;
+    }
     if (b.dataset.mode) { f.mode = b.dataset.mode; return redraw(); }
     if (b.dataset.pick) { const d = CONTENT.items[b.dataset.pick]; if (d) { f.pack = d.id; f.q = d.name; $('gv-q').value = d.name; f.base = f.damageType = f.spell = ''; redraw(); } return; }
     if (b.id === 'gv-go') {

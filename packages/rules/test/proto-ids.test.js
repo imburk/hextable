@@ -200,6 +200,7 @@ const TEMPLATES = [
   { type: "buy", actor: "wizard", shop: "x", line: "a" },
   { type: "chipIn", actor: "cleric", buyer: "wizard", coins: { gp: 1 } },
   { type: "sell", actor: "wizard", shop: "x", item: "dagger" },
+  { type: "exchange", actor: "wizard", shop: "x", from: "gp", n: 1, to: "sp" },
   { type: "take", actor: "wizard", shop: "x", coins: { gp: 1 } },
   { type: "legendary", actor: "m2", option: "x", target: "wizard" },
   { type: "legendarySet", actor: "m2", uses: 1 },

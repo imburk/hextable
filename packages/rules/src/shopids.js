@@ -53,7 +53,7 @@ export function realShop(s, text) {
 // The actions whose `shop` names a shop, and `askCheck`, whose `about.shop` does. The DM's own are refused to a player in one sentence for
 // each action, whatever the id (so that "Only the DM can..." for a number and "No such shop." for another can not tell a player which numbers exist).
 const DM_ONLY = { shopEdit: 'change a shop', showShop: 'show a shop', closeShop: 'close a shop', revealGoods: 'reveal goods', quote: 'quote a price' };
-const SHOP_ACTIONS = ['buy', 'chipIn', 'sell', 'take'];
+const SHOP_ACTIONS = ['buy', 'chipIn', 'sell', 'take', 'exchange'];
 // Is the shop shown to this user (handouts.js, shownTo; not imported, so this file stays free of imports).
 const shownTo = (shop, userId) => !!shop && (shop.shown === 'all' || (Array.isArray(shop.shown) && typeof userId === 'string' && shop.shown.includes(userId)));
 // The shop's own id for a number this player was given and the shop is shown to them; null for any other.

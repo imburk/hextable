@@ -2,7 +2,7 @@
 // stands, what a file is made into, which things get a model at all (buildWalls, buildFlames), and the share of a phone's memory they may take.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, cpSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -16,6 +16,7 @@ const load = (f) => import(pathToFileURL(join(tmp, f)).href);
 const THREE = await load('vendor/three/three.module.js');
 const BGU = await load('vendor/three/BufferGeometryUtils.js');
 const OM = await load('objectmodels.js');
+const Models = await load('models.js');
 const TB = await load('three-build.js');
 const { UNIT, riseOf } = TB;
 
@@ -114,11 +115,20 @@ test('a door keeps its model while the file of its new state loads', () => {
   assert.equal(dm.has('o1'), false);
 });
 
-test('on a phone the doors take a quarter of the memory for models and the rest keep the slab', () => {
+// #2416: the share was a fixed 12 MB: 19 things of about 1.4 MB drew 9, while four heroes left 25 MB of the 48 unused.
+test('on a phone things take what the creatures\' models leave free of the 48 MB, and never more', () => {
   const MB = 1024 * 1024;
-  assert.equal(OM.objectBudget(true), 12 * MB);
-  assert.equal(OM.objectBudget(false), Infinity);
-  const dm = new OM.ObjectModels(THREE, uniforms(), new THREE.Scene(), { budget: OM.objectBudget(true) }), models = fakeModels({ a: 7 * MB, b: 7 * MB, c: 4 * MB });
+  assert.equal(OM.objectBudget(true), 48 * MB);
+  assert.equal(OM.objectBudget(true, 22 * MB), 26 * MB);
+  assert.equal(OM.objectBudget(true, 60 * MB), 0);
+  assert.equal(OM.objectBudget(false, 60 * MB), Infinity);
+  const hero = { state: 'ready', bytes: 5 * MB }, sword = { state: 'ready', bytes: MB };
+  assert.equal(Models.bytesOf([hero, hero, sword, { state: 'loading' }, undefined]), 6 * MB, 'each file once');
+});
+
+test('things past the share keep today\'s drawing, and one drawn gives its model up when creatures need the memory', () => {
+  const MB = 1024 * 1024;
+  const dm = new OM.ObjectModels(THREE, uniforms(), new THREE.Scene(), { budget: 12 * MB }), models = fakeModels({ a: 7 * MB, b: 7 * MB, c: 4 * MB });
   const wanted = [['o1', 'a'], ['o2', 'b'], ['o3', 'c']];
   dm.plan(models, wanted);
   for (const ref of ['a', 'b', 'c']) { models.come(ref); dm.plan(models, wanted); }
@@ -126,6 +136,12 @@ test('on a phone the doors take a quarter of the memory for models and the rest 
   assert.deepEqual(models.dropped, ['b'], 'the one past the share is let go');
   assert.equal(dm.plan(models, wanted), false);
   assert.equal(models.entries.has('b'), false, 'and not asked for again');
+  dm.budget = OM.objectBudget(true, 41 * MB);       // a creature has come: 7 MB are left
+  assert.equal(dm.plan(models, wanted), true);
+  assert.deepEqual([...dm.chosen.keys()], ['o1']);
+  dm.budget = OM.objectBudget(true, 20 * MB);       // and gone again: all three fit
+  for (let i = 0; i < 3; i++) dm.plan(models, wanted);
+  assert.deepEqual([...dm.chosen.keys()], ['o1', 'o2', 'o3']);
 });
 
 // ---- which doors get a model ----
@@ -150,9 +166,32 @@ test('buildWalls hands a tall door over in place of its slab, and keeps the slab
   assert.equal(swinging.doorInfo.size, 0, 'no swinging slab beside the model');
 });
 
-test('no model for a door cut down, on a level lifted away, in an unexplored part, or not yet found', () => {
-  assert.equal(walls(MAP('closed'), { cut: new Set(['o:o1']) }).modelled.length, 0);
-  assert.equal(walls(MAP('closed'), { cut: null }).modelled.length, 0);
+// #2416: before, a door in a lowered wall was the slab whatever its state, and a pack's door was never seen on a phone.
+test('a door in a lowered wall is its model, cut off at the lowered height, and still named to a tap', () => {
+  const tall = walls(MAP('closed')).modelled[0];
+  for (const over of [{ cut: new Set(['o:o1']) }, { cut: null }]) {
+    const made = walls(MAP('broken'), over), d = made.modelled[0];
+    assert.equal(made.modelled.length, 1);
+    assert.equal(made.b.count, 0, 'no slab');
+    near(d.top - d.y0, 1.15, 'the lowered wall\'s height');
+    assert.ok(d.top < tall.top);
+    assert.equal(d.v, 1);
+    assert.deepEqual(made.ghost.marks.at(-1).tag, { k: 'object', id: 'o1' });
+  }
+  const swung = walls(MAP('open'), { cut: null, doors: new Map([['o1', { v: 0.3, goal: 1, tw: {} }]]) });
+  assert.equal(swung.modelled.length, 1);
+  assert.equal(swung.doorInfo.size, 0);
+});
+
+test('without a model, an open or broken door in a lowered wall stands out of its doorway, not in it as a shut one does', () => {
+  const [p, q] = walls(MAP('closed'), { cut: null }).modelled[0].seg.map(([x, y]) => [x * UNIT, y * UNIT]), len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+  // How far the furthest vertex of the leaf stands from the door's own line.
+  const off = (state) => { const { b } = walls(MAP(state), { cut: null, models: null }); return Math.max(...Array.from({ length: b.count }, (_, i) => Math.abs((q[0] - p[0]) * (b.d[i * 10 + 2] - p[1]) - (q[1] - p[1]) * (b.d[i * 10] - p[0])) / len)); };
+  assert.ok(off('closed') < 0.1, 'a shut leaf is in the doorway');
+  assert.ok(off('open') > 0.6 && off('broken') > 0.6, 'an open or broken one stands out of it');
+});
+
+test('no model for a door on a level lifted away, in an unexplored part, or not yet found', () => {
   assert.equal(walls(MAP('closed'), { ceiling: -1 }).modelled.length, 0);
   assert.equal(walls(MAP('closed'), { mist: () => true }).modelled.length, 0);
   const asked = [];
@@ -214,6 +253,18 @@ test('a model turned or sized otherwise is drawn again', () => {
   assert.equal(dm.plan(models, [['o1', 'a', { scale: 1, turn: 90 }]]), true);
 });
 
+// #2415: render-three.js `#planObjects` hands over the model's own turn with the object's added to it.
+test('a thing the DM turned is drawn turned: the instance\'s matrix is the sum of the two turns', () => {
+  const sc = new THREE.Scene(), dm = new OM.ObjectModels(THREE, uniforms(), sc), models = fakeModels({ a: 1 });
+  models.come('a');
+  dm.plan(models, [['o1', 'a', { scale: 1, turn: 90 + 60 }]]);
+  dm.place([{ id: 'o1', at: [1, 0, 1], lit: false }]); dm.draw(() => 0);
+  const want = OM.thingMatrix([1, 0, 1], 150, 1);
+  [...sc.children[0].instanceMatrix.array.slice(0, 16)].forEach((v, i) => near(v, want[i], `element ${i}`));
+  const source = readFileSync(join(client, 'render-three.js'), 'utf8');
+  assert.match(source, /turn: \(m\.turn \?\? 0\) \+ \(o\.turn \?\? 0\)/);
+});
+
 test('on a phone the nearest are served first, and one already drawn gives way only to a clearly nearer one', () => {
   const MB = 1024 * 1024, dm = new OM.ObjectModels(THREE, uniforms(), new THREE.Scene(), { budget: 12 * MB }), models = fakeModels({ a: 7 * MB, b: 7 * MB });
   const wanted = (a, b) => [['o1', 'a', { dist: a }], ['o2', 'b', { dist: b }]];
@@ -232,7 +283,7 @@ test('on a phone the nearest are served first, and one already drawn gives way o
 
 const THING = (def, state, more = {}) => ({ id: 'm', grid: 'hex', levels: [{ id: 'g', name: 'G', z: 0, tiles: { '0,0': { t: 'stone' }, '1,0': { t: 'stone' } } }], walls: [], regions: [],
   objects: [{ id: 'o1', def, level: 'g', at: { q: 0, r: 0 }, state, ...more }] });
-const LOOK = () => ({ r: 0.8, top: 2, front: 0.4, turn: 0, flame: false });
+const LOOK = () => ({ r: 0.8, top: 2, flame: false });
 
 test('buildWalls hands a thing in a hex over in place of its ring and post, with a stand-in of its size to name it by', () => {
   for (const [def, state] of [['crate', 'standing'], ['statue', 'standing'], ['chest', 'closed'], ['lever', 'up'], ['winch', 'slack'], ['brazier', 'out']]) {
@@ -247,13 +298,10 @@ test('buildWalls hands a thing in a hex over in place of its ring and post, with
   assert.equal(walls(THING('crate', 'standing'), { models: () => null }).modelled.length, 0);
 });
 
-test('the outline ring and an open chest\'s gold are drawn beside the model', () => {
+test('the outline ring is drawn beside the model, and no heap of gold over a chest\'s', () => {
   const ringed = walls(THING('crate', 'standing', { outlined: { colour: 'violet' } }), { models: LOOK });
   assert.ok(ringed.b.count > 0 && ringed.modelled.length === 1);
-  const open = walls(THING('chest', 'open'), { models: LOOK });
-  assert.ok(open.b.count > 0, 'gold');
-  const zs = []; for (let i = 0; i < open.b.count; i++) zs.push(open.b.d[i * 10 + 2]);
-  assert.ok(Math.min(...zs) > 0.3, 'all of it in front of the chest, none inside');
+  for (const state of ['open', 'broken']) assert.equal(walls(THING('chest', state), { models: LOOK }).b.count, 0, `${state}: the model shows it`);
 });
 
 test('no model for a thing on a level lifted away, in an unexplored part, or not yet found', () => {

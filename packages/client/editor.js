@@ -6,11 +6,26 @@ import { symbol } from './symbols.js';
 import { TILES, WATER_DEPTH } from './shared/content/terrain.js';
 import { CONTENT } from './shared/content/index.js';
 import { WALL_KINDS, barriers, objectHexes, objectSegment } from './shared/walls.js';
-import { newMap, lintMap, migrateMap, firings, straightenMap, COVER_REACH, MAP_NAME_MAX } from './shared/map.js';
+import { newMap, lintMap, migrateMap, firings, turnStep, straightenMap, COVER_REACH, MAP_NAME_MAX } from './shared/map.js';
 import { UvttError, importUvtt } from './shared/import-uvtt.js';
 import { STOCK_MAPS } from './shared/content/maps/index.js';
 import { escStrict as esc } from './esc.js';
 import { areaById, brushArea, makeArea, removeArea, renameArea, sentAreas } from './shopareas.js';       // #2125
+
+// Which way a thing faces while a table has yet to answer (#2415), as `sentAreas` does for shop areas. `now(key, is)`, `is` the map's word: what was last sent, until the map has answered with
+// it, says something that was not sent (an Undo, another DM page), or `wait` ms have passed (it was refused). Answers come in the order sent, so what the map already says (Left, then Right) answers nothing.
+export function sentTurns({ wait = 4000, clock = () => Date.now() } = {}) {
+  const all = new Map();
+  const now = (key, is) => {
+    const s = all.get(key);
+    if (!s) return is;
+    if (is !== s.seen) { s.queue.splice(0, s.queue.indexOf(is) + 1 || s.queue.length); s.seen = is; }
+    if (s.queue.length && clock() - s.at <= wait) return s.queue.at(-1);
+    all.delete(key);
+    return is;
+  };
+  return { now, sent(key, is, turn) { now(key, is); const s = all.get(key) ?? { seen: is, queue: [] }; s.queue.push(turn); s.at = clock(); all.set(key, s); } };
+}
 
 const $ = (id) => document.getElementById(id);
 // A blank map on a grid: 7 hexes across, or a block of 7 by 7 squares. Used by the editor's New map and by the start page's Make a map (start-page.md S3).
@@ -62,6 +77,8 @@ export const mapFileName = (map) => `${slug(/[a-z0-9]/i.test(map.name ?? '') ? m
 const same = (p, q) => Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6;
 // Does this kind of object drop whoever is on it? The same 3-line test as `falls` in packages/rules/src/map.js (not exported there): a `fall` number anywhere in its triggers or use.
 const falls = (def) => { let yes = false; const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') { if (Number.isInteger(v.fall)) yes = true; Object.values(v).forEach(walk); } }; walk(def.triggers); walk(def.use); return yes; };
+// Only a thing that stands in a cell has a front to turn (#2415): never a door.
+export const canTurn = (def, o) => def.kind !== 'door' && o.edge === undefined && o.seg === undefined;
 // A link that sets another object off (#1588, #1530, #1585). The rules are map.js's: `firings` says what an object can be set off into, and a link's `uses` names only a use of this object that
 // carries a tool (a pick), is not the key's and leads to the state the link follows. The form offers only what `lintMap` will take; the linter has the last word on Add.
 export const canFire = (tdef, sets) => firings(tdef).some((x) => x.to === sets);
@@ -104,7 +121,7 @@ export class Editor {
     this.toast = (m, quiet) => tell(this.say(m), quiet);
     this.on = false;
     this.tool = 'paint'; this.terrain = 'stone'; this.wdepth = WATER_DEPTH.default; this.wtile = null; this.panel = null; this.brush = 0; this.kind = 'wall';
-    this.def = Object.keys(CONTENT.objects)[0]; this.region = ''; this.area = ''; this.sentAreas = sentAreas(); this.levelId = null; this.showAll = false;
+    this.def = Object.keys(CONTENT.objects)[0]; this.region = ''; this.area = ''; this.sentAreas = sentAreas(); this.sentTurns = sentTurns(); this.levelId = null; this.showAll = false;
     this.pending = null;          // the first hex of a two-tap edit: { q, r, level }
     this.armed = null;            // a button that needs a second tap
     this.tmode = 'wall'; this.tdef = Object.values(CONTENT.objects).find((o) => o.kind === 'door')?.id; this.snap = 1;
@@ -568,6 +585,7 @@ export class Editor {
     f.innerHTML = `
       <strong>${esc(label(o))}</strong>
       <label>Starts <select name="state">${opts(def.states, d.state)}</select></label>
+      ${canTurn(def, o) ? `<div class="ed-line" id="ed-turn"><span id="ed-turned">Turned ${this.#turnOf(o)}°</span><button type="button" data-turn="1" aria-label="Turn left">↺ Left</button><button type="button" data-turn="-1" aria-label="Turn right">Right ↻</button></div>` : ''}
       ${lamp ? `<div class="ed-line"><span>Light source: ${d.state === lamp.on ? 'lit' : 'unlit'}</span><button type="button" id="ed-lit">${d.state === lamp.on ? 'Put it out' : 'Light it'}</button></div>` : ''}
       <label>Name <input name="name" maxlength="40" value="${esc(d.name ?? '')}" placeholder="shown to the DM" autocomplete="off"></label>
       ${usesKey ? `<label>Key <input name="key" maxlength="40" value="${esc(d.key ?? '')}" placeholder="name of the item that fits" autocomplete="off"></label>` : ''}
@@ -584,6 +602,7 @@ export class Editor {
       </div>
       <div class="ed-line"><button type="submit" class="go">Save</button><button type="button" id="ed-closeform">Close</button></div>`;
     if (lamp) f.querySelector('#ed-lit').onclick = () => { this.#readForm(); d.state = d.state === lamp.on ? lamp.off : lamp.on; this.#renderForm(); };
+    for (const b of f.querySelectorAll('[data-turn]')) b.onclick = () => this.#turn(+b.dataset.turn);
     f.querySelector('#ed-closeform').onclick = () => { this.props = null; f.innerHTML = ''; this.refresh(); };
     for (const b of f.querySelectorAll('[data-unlink]')) b.onclick = () => { this.#readForm(); d.links.splice(+b.dataset.unlink, 1); if (!d.links.length) delete d.links; this.#renderForm(); };
     const pick = (what) => () => { this.#readForm(); P.pick = P.pick === what ? null : what; this.#renderForm(); };
@@ -609,13 +628,29 @@ export class Editor {
     f.scrollIntoView?.({ block: 'nearest' });
     this.refresh();
   }
+  // Which way the thing open in Properties faces (#2415): the map's own word for it, or what was just sent to a table that has not answered yet. Never the form's draft, so Undo is not undone by Save.
+  #turnOf(o) { return this.sentTurns.now(`${this.S.map.id}/${o.id}`, o.turn ?? 0); }
+  // One step of the grid, left (anticlockwise seen from above) or right: an edit of its own, so Undo takes it back, and nothing else typed in the form goes with it.
+  #turn(by) {
+    const P = this.props, was = this.S.map, o = P && was.objects.find((x) => x.id === P.id);
+    if (!o) return;
+    const turn = (this.#turnOf(o) + by * turnStep(this.G) + 360) % 360, { turn: _old, ...rest } = o;
+    const sent = this.edit([{ op: 'object', object: { ...rest, ...(turn && { turn }) } }]);
+    if (sent && this.S.map === was) this.sentTurns.sent(`${was.id}/${o.id}`, o.turn ?? 0, turn);       // a table that answers later; a solo game has answered already
+    this.#syncTurn();
+  }
+  #syncTurn() {
+    const words = $('ed-turned'), o = this.props && this.S.map.objects.find((x) => x.id === this.props.id);
+    if (words && o) words.textContent = `Turned ${this.#turnOf(o)}°`;
+  }
   #saveForm() {
     const P = this.props;
     if (!P) return;
     this.#readForm();
     const d = P.draft, bad = Object.entries(d.dc ?? {}).find(([, n]) => !Number.isInteger(n) || n < 1 || n > 40);
     if (bad) return this.toast('A DC is a whole number from 1 to 40.');
-    const o = { ...d };
+    const o = { ...d }, turn = this.#turnOf(this.S.map.objects.find((x) => x.id === o.id) ?? o);
+    if (turn) o.turn = turn; else delete o.turn;
     for (const k of ['name', 'key']) if (!o[k]) delete o[k];
     if (!Object.keys(o.dc ?? {}).length) delete o.dc;
     if (!o.links?.length) delete o.links;
@@ -659,6 +694,7 @@ export class Editor {
     $('ed-hread').textContent = t ? `Tile ${this.lastH.q},${this.lastH.r}: ${t.h ?? 0} ft above its level, ${lv.z + (t.h ?? 0)} ft up in all` : 'Height: tap a tile to see it here.';
     if (this.tool !== 'props' && this.props) { this.props = null; $('ed-form').innerHTML = ''; }
     else if (this.props && !this.S.map.objects.some((o) => o.id === this.props.id)) { this.props = null; $('ed-form').innerHTML = ''; }
+    this.#syncTurn();       // an Undo or a Redo turns it back
     if (this.tool === 'height' && this.hmode === 'stairs') $('ed-hint').textContent = this.pending ? this.say('Now tap the hex at the top of the stairs.') : this.hint('stairs');
     else if (this.tool === 'height') $('ed-hint').textContent = this.hint('height');
     this.#heightNums();

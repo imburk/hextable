@@ -277,6 +277,7 @@ function shownMap(state) {
     `|${map.objects.filter(isPile).map((o) => `${o.id}:${JSON.stringify(o.contents ?? null)}`).join()}` +      // what lies on a pile (E17)
     `|${map.objects.filter((o) => o.outlined).map((o) => `${o.id}:${outlineColour(state, o)}`).join()}` +      // an outline (Faerie Fire) comes and goes without the party's sight changing
     `|${map.objects.filter((o) => o.fall).map((o) => `${o.id}:${o.fall}`).join()}` +      // a pit's own depth (#2105)
+    `|${map.objects.filter((o) => o.turn).map((o) => `${o.id}:${o.turn}`).join()}` +      // which way a thing faces (#2415)
     (map.backdrop ? `|${JSON.stringify(map.backdrop)}` : '');
   const had = mapCache.get(map);
   if (had?.sig === sig) return had;
@@ -320,6 +321,7 @@ function shownMap(state) {
     objects: map.objects.filter(sentObject)
       .map((o) => {
         const out = { id: o.id, def: o.def, level: o.level, at: structuredClone(shownAs(o).at), state: stateOf(o) };
+        if (shownAs(o).turn) out.turn = shownAs(o).turn;       // as it faces in view, else as it faced when last seen (#2415)
         // The name it was given only once every cell it touches is shown (#1749, vision.js `nameSent`): a door between the room they stand in and one not revealed is sent, and told by its kind's name.
         for (const k of ['edge', 'seg', 'name', 'key']) if (o[k] !== undefined && (k !== 'name' || nameSent(map, o))) out[k] = structuredClone(o[k]);
         if (out.name !== undefined) out.name = plainName(o, out.name);      // a bracketed note to the DM in the name is not sent (#2102, 5)

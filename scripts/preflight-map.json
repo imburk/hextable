@@ -2138,12 +2138,15 @@
       "packages/client/shop.js",
       "packages/client/shops-dm.js",
       "packages/client/shop.css",
+      "packages/client/changecoins.js",
       "packages/rules/src/engine/trade.js",
       "packages/rules/src/view-shops.js",
       "packages/rules/src/market.js"
     ],
     "tests": [
       "packages/client/test/shop.test.js",
+      "packages/client/test/changecoins.test.js",
+      "packages/rules/test/exchange.test.js",
       "packages/client/test/shops-dm.test.js",
       "packages/client/test/markets.test.js"
     ],

@@ -1244,3 +1244,15 @@ Shops ("Lying on the ground"), and a pile in a hero's reach has "Make a package 
   DM has since set by hand, only the wait is said. An undo puts the button back.
 - **Not done.** Players are not sent `waits`, so a page loaded again has the button back (the engine still refuses the try). A failed second try that leaves an
   earlier offer standing is not told from a success.
+
+## Build notes: Change coins (#2417)
+
+A sale pays in the largest coins first, so a hero ends up with platinum. The owner, 1 January: "Platinum is fine. An exchange option could be nice though."
+
+- **The action** (`engine/trade.js`): `exchange { actor, from, n, to, shop? }` changes `n` coins of one kind into another at the SRD's Coin Values, with no fee. Only as many are
+  taken as make whole coins (57 GP into PP takes 50). `to` is never EP; `from` may be. `exchange { actor, fewest: true, shop? }` changes the whole purse by `change`, and is
+  refused unless that is fewer coins (so a lone EP stays: five SP would be more). The purse's value never changes, and no kind passes 10,000,000. The sums are `exchange` and `fewest` in `market.js`.
+- **Who.** A player, for their hero, at a store shown to them, under the checks of `sell` (place, fight, down); never at a loot package. The DM: any creature, with no shop, in a fight too.
+- **Event and log.** `coins { id, coins, why: 'exchange', taken, given }`, told as the other `coins` events are. Log (kind Loot): "Brenna changes 50 GP into 5 PP."
+- **Screen** (`changecoins.js`). "Change coins" beside the store's purse, and under the coins in the DM's Give for the selected hero. How many, From, Into, the result in words
+  ("50 GP become 5 PP; 7 GP stay") before "Change" is pressed, and "Fewest coins". The line closes when done.
