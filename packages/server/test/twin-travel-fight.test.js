@@ -155,3 +155,26 @@ for (const where of ["the road", "the city plan"]) for (const other of ["left be
     for (const who of ["Pat", "Sam"]) { assert.ok(events(res.hidden, who, "encounterStart").length >= 1); assert.ok(!JSON.stringify(res.hidden.raw[who]).includes(`"${seen.id}"`)); }
   });
 }
+
+// #2405: one taken along goes back when the site is let go. A hidden one going back is in nothing a player is sent: it takes no spot from the party, there or on the road, and undo brings it to the site again.
+for (const where of ["the road", "the city plan"]) {
+  test(`a hidden creature going back to ${where} when the fight's place is let go reads as one never there (twin)`, () => {
+    const onRoad = where === "the road", home = onRoad ? { type: "journeyResume" } : { type: "leave" };
+    let id = null, back = null, site = null;
+    const call = (taken) => (w) => {
+      w.must({ type: "spawn", monster: "giant-spider", at: { q: 0, r: 8 }, hidden: true });
+      const spider = `m${w.state.seq}`;
+      // Where one of the party stands, so that on the way back it must not move them.
+      if (!taken) delete w.state.entities[spider]; else { id = spider; w.state.entities[spider].pos = { ...w.state.entities.fighter.pos }; }
+      w.must(onRoad ? { type: "journeyFight", bound: "forest-road", take: taken ? [spider] : [], start: false } : { type: "nodeAdd", node: { site: true }, bound: "tavern-map", take: taken ? [spider] : [], start: false });
+    };
+    const where2 = (w) => { if (w.state.entities[id]) back = { place: w.state.place, hidden: w.state.entities[id].hidden }; };
+    const res = twin({ ...base({ at: onRoad ? "keep" : "port" }), steps: [
+      dm(onRoad ? { type: "journey", route: "road" } : { type: "advanceTime", minutes: 10 }),
+      dm(home), where2, { by: "dm", send: { t: "undo" } }, (w) => { if (w.state.entities[id]) site = w.state.place; }, { by: "dm", send: { t: "redo" } }, { by: "Sam", act: { type: "say", as: "cleric", text: "On." } },
+      { by: "Pat", send: { t: "history", types: ["arrived", "manual", "placeForgotten", "spawned", "revealed"] } },
+    ] }, { at: 1, hide: (w) => { call(true)(w); }, plain: (w) => { call(false)(w); } });
+    assert.equal(back?.hidden, true, "it went back, hidden"); assert.ok(site && site !== back.place, "undo brought it to the site again");
+    for (const who of ["Pat", "Sam"]) assert.ok(!/giant.spider|"took"/i.test(JSON.stringify(res.hidden.raw[who])));
+  });
+}

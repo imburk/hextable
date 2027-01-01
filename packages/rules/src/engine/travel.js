@@ -344,11 +344,14 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   pin === null || (node.pins ?? []).some((p) => p.id === pin) || fail(`${name} has no pin "${pin}".`);
   const order = marchOrder([...going].map((x) => s.entities[x]), Object.values(s.entities));
   const there = plan ? plan.order.map((e, i) => ({ ...e, pos: plan.spots[i] })) : Object.values(t.entities);
-  const hid = order.some((e) => e.side === 'party') ? there.filter((e) => !e.dead && unknownThere(s, plan ? null : t.rec, plan ? plan.map : theirMap, e)) : [];
-  const spots = spotsFor(plan ? plan.map : theirMap, order, entry, there.filter((e) => !hid.includes(e)), battle ? at : null);
-  const shared = hid.filter((e) => spots.some((p) => key(p) === key(e.pos))).map((e) => e.name);
   const stays = new Set(Object.keys(s.entities).filter((x) => !leaves.has(x)));
   const dropping = drop && ![...stays].some((x) => s.entities[x].side === 'party');
+  // Those taken along to a site that is let go come home (`goingHome`). Where that is here, one the party can see has its spot already; a hidden one moves nobody.
+  const homes = dropping ? goingHome(nodeOf(s, from), s.entities, leaves) : [], back = homes.filter((h) => h.node === to).map((h) => ({ ...h.e, pos: h.pos }));
+  const party = order.some((e) => e.side === 'party');
+  const hid = party ? [...there.filter((e) => !e.dead && unknownThere(s, plan ? null : t.rec, plan ? plan.map : theirMap, e)), ...back.filter((e) => e.hidden)] : [];
+  const spots = spotsFor(plan ? plan.map : theirMap, order, entry, [...there, ...back.filter((e) => !e.hidden)].filter((e) => !hid.includes(e)), battle ? at : null);
+  const shared = hid.filter((e) => spots.some((p) => key(p) === key(e.pos))).map((e) => e.name);
   const parking = from !== null && from !== ROAD && !dropping && (!s.map.holding || stays.size > 0 || !!s.scene);
   capCheck(s, { parkingFrom: parking && !s.map.holding, unparking: battleRecord(t.rec) && !crossedRecord(t.rec), adding: false });   // the place arrived at is in play, not parked
   // Nothing has changed so far. Now: out of the place in play,
@@ -359,6 +362,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   for (const x of thrown) LEAVING.add(x);
   let out;
   try { out = split(s, leaves, ev); } finally { for (const x of thrown) LEAVING.delete(x); }
+  const homeward = homes.length ? split(s, new Set(homes.map((h) => h.e.id)), ev) : null;
   if (from === null) {
     // a map that is not a place of the world is thrown away, as `loadMap` does (the creatures of the old place stay
     // behind with it, and so do its lasting effects).
@@ -383,6 +387,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   if (rec) catchUp(s, rec, Object.values(rec.entities), ev);
   // and the movers set down.
   join(s, s, { creatures: order, effects: out.effects }, spots, battle ? null : pin);
+  if (homeward) sendHome(s, homes, homeward.effects, ev);
   if (battle) ((s.world ??= emptyWorld()).came ??= {})[to] = entry;
   cameTo(s, to, order);
   if (order.some((e) => e.side === 'party')) moduleEntered(s, to, node);
@@ -744,7 +749,9 @@ export function intoSite(s, { doc, name, parent, pin, ids, entry, along }, ev, w
   const map = readMap(doc), id = nodeIdFor(s, name);
   map.name = name;
   const at = entry ?? (map.entries ?? []).find((en) => en.kind === 'near')?.id ?? null;
-  s.world.nodes[id] = { id, kind: 'map', name, ...(up !== null ? { parent: up } : {}), added: true, site: true, ...(pin ? { pin } : {}) };
+  // Where each of those taken along came from: the DM's, on the site, until it is let go or kept.
+  const took = along?.length ? Object.fromEntries(along.map((e) => [e.id, { node: s.place, pin: pinOf(s, e.id), pos: { ...e.pos } }])) : null;
+  s.world.nodes[id] = { id, kind: 'map', name, ...(up !== null ? { parent: up } : {}), added: true, site: true, ...(pin ? { pin } : {}), ...(took ? { took } : {}) };
   arrive(s, { map }, ev, { to: id, ids, entry: at, wayside, along });
   if (own(s.world.came, id)) delete s.world.came[id];        // which end of the map they were set down at is nobody's to know but the DM's
   return id;
@@ -763,7 +770,31 @@ export function keepSite(s, node) {
     const wide = Array.isArray(up.size) ? up.size[0] : by.at[0] + 100, step = Math.max(1, Math.round(wide / 50));
     up.pins.push({ id: idFrom(node.name, taken, 'pin'), at: [by.at[0] + step <= wide ? by.at[0] + step : Math.max(0, by.at[0] - step), by.at[1]], name: node.name, to: node.id, added: true, edited: true });
   }
-  delete node.site; delete node.pin;
+  delete node.site; delete node.pin; delete node.took;                       // whoever is there stays there
+}
+// Who of those taken along to a site (`node.took`) goes back when it is let go: the living who are still among its creatures, `here`, and are not leaving with the party (`leaving`).
+function goingHome(node, here, leaving = new Set()) {
+  return Object.entries(node?.took ?? {}).filter(([id]) => own(here, id) && !here[id].dead && !leaving.has(id)).map(([id, was]) => ({ ...was, e: here[id] }));
+}
+// Puts them back, out of the site already (`split`, which gave `effects`): where they stood and at their pin, in the place in play or a parked one. The road keeps nobody once the party is off it: the DM is told who is lost.
+function sendHome(s, homes, effects, ev) {
+  const ids = new Set(homes.map((h) => h.e.id)), lost = [];
+  for (const { e, node, pin, pos } of homes) {
+    if (e.riding && !ids.has(e.riding.on)) delete e.riding;                  // a mount or a rider that stays behind
+    if (e.rider && !ids.has(e.rider)) delete e.rider;
+    const up = node === ROAD ? null : nodeOf(s, node);
+    const into = node === s.place ? s : s.parked?.[node] ?? (up && !isBattle(up) ? ((s.parked ??= {})[node] = newRecord(holdingMap(), s.clock)) : null);
+    if (!into) { lost.push(e.name); continue; }
+    e.pos = { ...pos };
+    into.entities[e.id] = e;
+    if (into !== s) sinceInto(s, into, null, [e.id]);
+    setPin(s, e.id, (up?.pins ?? []).some((p) => p.id === pin) ? pin : null);
+  }
+  for (const fx of effects) {
+    const into = homes.map((h) => (own(s.entities, h.e.id) ? s : Object.values(s.parked ?? {}).find((r) => own(r.entities, h.e.id)))).find((p, i) => p && (homes[i].e.id === fx.source || (fx.parts ?? []).some((x) => x.target === homes[i].e.id)));
+    if (into) (into.effects ??= []).push(fx);
+  }
+  if (lost.length) ev.push({ type: 'manual', actor: null, name: 'Taken along', partial: true, text: `${lost.join(', ')} could not be taken back: the party is off the road ${lost.length === 1 ? 'it was' : 'they were'} taken from, and ${lost.length === 1 ? 'is' : 'are'} gone with that place. Add ${lost.length === 1 ? 'it' : 'them'} again if you want ${lost.length === 1 ? 'it' : 'them'}.` });
 }
 // `nodeAdd { node: { site: true, name? }, bound? | stock? | map?, who?, entry?, foes?, take?, hidden?, start? }`: "Fight here". The group (the party, or `who`) goes from the navigation map or scene in play into a site made at its pin; the
 // foes, if any are named, and those the DM takes along (`take`), are set down at its far end.
@@ -1052,8 +1083,10 @@ export const handlers = {
     const name = placeName(s, a.node), rec = parkedOf(s, a.node) || fail(`Nothing is kept at ${name}.`);
     const there = Object.values(rec.entities).filter((e) => e.side === 'party');
     !there.length || fail(`${there.map((e) => e.name).join(', ')} ${there.length === 1 ? 'is' : 'are'} at ${name}. Bring ${there.length === 1 ? 'them' : 'them'} away first.`);
+    const homes = goingHome(nodeOf(s, a.node), rec.entities), homeward = homes.length ? split(rec, new Set(homes.map((h) => h.e.id)), ev) : null;
     for (const fx of [...(rec.effects ?? [])]) endEffect(rec, ev, fx, 'the place was let go');
     delete s.parked[a.node];
+    if (homeward) sendHome(s, homes, homeward.effects, ev);
     if (nodeOf(s, a.node)?.site) forgetSite(s, a.node);
     ev.push({ type: 'placeForgotten', node: a.node, name });
   },

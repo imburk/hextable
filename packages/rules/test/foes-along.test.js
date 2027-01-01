@@ -4,6 +4,8 @@ import { test } from "node:test";
 import { apply } from "../src/engine.js";
 import { indexOf, fillMap, nodeMapOf } from "../src/worldpack.js";
 import { newGame } from "../src/scenario.js";
+import { pinOf } from "../src/places.js";
+import { view } from "../src/view.js";
 import { riverPack } from "./fixtures/world-pack.js";
 
 const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" }, PARTY = ["fighter", "rogue", "cleric", "wizard"];
@@ -98,4 +100,51 @@ test("aboard, a fight on the deck takes nobody along: they are there already", (
   ok({ type: "loadMap", node: "keep" }); ok({ type: "journey", route: "road" });
   const a = add("goblin-warrior", { row: 2 });
   no({ type: "journeyFight", take: [a.id] }, /on the vessel/);
+});
+
+const won = (g) => { if (g.s.encounter) g.ok({ type: "endEncounter" }); };
+
+test("the site left: the living taken along are back where they stood, as they are now; the dead and the named go with it", () => {
+  const g = atPort(table()), { s, ok, add } = g;
+  const a = add("goblin-warrior"), b = add("goblin-warrior", { hidden: true }), d = add("wolf");
+  const was = [a.id, b.id].map((id) => ({ ...s.entities[id].pos }));
+  s.world.at = { ...s.world.at, [a.id]: "p-tavern" };
+  ok({ ...SITE, take: [a.id, b.id, d.id], foes: [{ monster: "wolf" }] }); const site = s.place;
+  won(g);
+  s.entities[a.id].hp = 2; s.entities[d.id].hp = 0; s.entities[d.id].dead = true;
+  assert.ok(s.world.nodes[site].took[a.id] && !json(view(s, PAT)).includes("took"));
+  const ev = ok({ type: "leave" });
+  assert.equal(s.place, "port"); assert.equal(s.world.nodes[site], undefined);
+  assert.deepEqual(Object.values(s.entities).filter((e) => e.side !== "party").map((e) => e.id).sort(), [a.id, b.id].sort());
+  assert.deepEqual([a.id, b.id].map((id) => s.entities[id].pos), was);
+  assert.equal(s.entities[a.id].hp, 2); assert.ok(s.entities[b.id].hidden); assert.equal(pinOf(s, a.id), "p-tavern"); assert.equal(pinOf(s, b.id), null);
+  assert.equal(of(ev, "manual").filter((e) => e.name === "Taken along").length, 0);
+});
+
+test("gone from the site another way they still go home; kept, they stay; an older site without the record is as before", () => {
+  const g = atPort(table()), { s, ok, add } = g;
+  const a = add("goblin-warrior");
+  ok({ ...SITE, take: [a.id] }); let site = s.place; won(g);
+  ok({ type: "loadMap", node: "keep" }); assert.ok(s.parked[site].entities[a.id]);
+  ok({ type: "forgetPlace", node: site });
+  assert.ok(s.parked.port.entities[a.id], "forgetting the site sends them home");
+  ok({ type: "loadMap", node: "port" }); ok({ ...SITE, take: [a.id] }); site = s.place; won(g);
+  ok({ type: "leave", keep: true });
+  assert.ok(s.parked[site].entities[a.id]); assert.equal(s.world.nodes[site].took, undefined);
+  const h = atPort(table()), b = h.add("goblin-warrior");
+  h.ok({ ...SITE, take: [b.id] }); delete h.s.world.nodes[h.s.place].took; won(h); h.ok({ type: "leave" });
+  assert.ok(!h.s.entities[b.id]);
+});
+
+test("off a fight by the road, those taken are back on it; teleported or forgotten away from it, the DM is told who is lost", () => {
+  const { s, ok, add } = table(road);
+  ok({ type: "loadMap", node: "keep" }); ok({ type: "journey", route: "road" });
+  const a = add("goblin-warrior");
+  ok({ type: "journeyFight", stock: "forest-road", take: [a.id] }); won({ s, ok });
+  ok({ type: "journeyResume" });
+  assert.ok(s.entities[a.id]); assert.equal(s.place, "@road");
+  ok({ type: "journeyFight", stock: "forest-road", take: [a.id] }); const site = s.place; won({ s, ok });
+  s.journey = null; ok({ type: "loadMap", node: "port" });                         // the journey closed under them, as a teleport off the road closes it
+  const ev = ok({ type: "forgetPlace", node: site });
+  assert.ok(of(ev, "manual").some((e) => e.partial && e.name === "Taken along" && e.text.includes(a.name)));
 });
