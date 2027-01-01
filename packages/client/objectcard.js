@@ -44,7 +44,8 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
     const w = host.offsetWidth, h = host.offsetHeight, x = Math.max(8, Math.min(innerWidth - w - 8, p.x - w / 2)), top = p.y - h - 36, y = top < 56 ? Math.min(innerHeight - h - 8, p.y + 28) : top;
     host.style.left = `${Math.round(x)}px`; host.style.top = `${Math.round(y)}px`;
   };
-  const loop = () => { place(); raf = requestAnimationFrame(loop); };
+  // #2428: the sheet or a page of the menu covers the map: the card is closed, not left on top of it.
+  const loop = () => { if (document.body.classList.contains('drawer-open')) return close(); place(); raf = requestAnimationFrame(loop); };
 
   const button = (cls, data, label, sub = '') => `<button type="button" class="${cls}" ${data}><span>${esc(label)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
   const closeX = '<button type="button" class="uc-x" data-close aria-label="Close">\u00d7</button>';

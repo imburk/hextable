@@ -298,6 +298,15 @@ function placeStep(dir) {       // ▲ / ▼ while placing: the drawing is cut o
   if (!to) return;
   placeLook = { z: to.z + 9, sel: selId, from: S.map.from };
   refresh();
+  showFloor(to);
+}
+// #2428: a floor with none of its cells in the clear part of the map is a black screen: the view goes to its middle.
+function showFloor({ ids }) {
+  const G = gridOf(S.map), rect = clearMap();
+  const floors = S.map.levels.filter((l) => ids.includes(l.id)).map((l) => ({ l, cells: Object.keys(l.tiles ?? {}) })).filter((x) => x.cells.length);
+  if (!floors.length || floors.some(({ l, cells }) => cells.some((k) => inView(R.screenOf({ ...G.parse(k), z: l.z + (l.tiles[k].h ?? 0) }), rect)))) return;
+  const { l, cells } = floors[0], at = middleOf(S.map, { level: l.id, hexes: cells });
+  if (at) R.lookAt({ level: l.id, ...at }, [], rect);
 }
 function flyBar(e) {
   const open = mode.kind === 'fly' && !!e, step = $('hint-step'), list = $('hint-fly');
@@ -601,7 +610,10 @@ function tapFoe(e, tapped, pointer, asked, button = false) {
       if (!(asked && asked.id === e.id && asked.k === k && asked.a === a && askStands(asked, S))) {       // #2109: no clock: it stands until something it was about changes, or a tap elsewhere
         const note = coverOnly(e, [tapped.id], 'attack').get(tapped.id);       // #2355: what the roll is up against is said before the tap that rolls
         const say = `${e.attacks.find((x) => x.id === a)?.name ?? 'Attack'} at ${name(tapped.id)}${note ? ` (${note})` : ''}: tap again to attack`;
-        moveAsk = { id: e.id, k, a, foe: tapped.id, stamp: askStamp(S, e.id, tapped.id), at: Date.now(), say, button }; refresh(); return toast(say, true, 4500);
+        moveAsk = { id: e.id, k, a, foe: tapped.id, stamp: askStamp(S, e.id, tapped.id), at: Date.now(), say, button }; refresh();
+        // #2428: the hint bar says it; a toast too only where no bar does (said once).
+        if ($('hint').hidden || !$('hint-text').textContent.includes(say)) return toast(say, true, 4500);
+        $('toast').hidden = true; return;
       }
       liftAsk(); queueMicrotask(refresh);       // #2339: answered: the bar stops asking, whatever the table says
     }
