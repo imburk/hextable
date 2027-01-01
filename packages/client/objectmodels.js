@@ -1,11 +1,11 @@
 // The things on the map drawn with a table's own models (docs/specs/model-packs.md, stage M4): doors and gates, and what stands in a hex. Which model a viewer gets for
 // a thing is the sheet's to say (`sheetOf`, from that viewer's own view); this module only draws it. buildWalls (three-build.js) decides where a thing is drawn at all
-// and hands its place over instead of drawing the slab or the marker: a door cut down before the camera, a thing on a level lifted away, in an unexplored part or not yet
-// found is never handed over.
+// and hands its place over instead of drawing the slab or the marker: a thing on a level lifted away, in an unexplored part or not yet found is never handed over. A door
+// cut down before the camera is handed over with the lowered height as its top, so its model is cut off there.
 //
 // A file is in metres. A door's: its origin goes on the first end of the door's line and its +X along the line, stretched along X to fit the opening; an opening much
-// wider than the piece repeats it. A leaf turns on its hinge and a grille rises by the slab's own values (`swingDoor`, `riseOf`), and what rises above the wall's top is
-// cut off. A node named `frame` (and what hangs under it) stays still. A thing in a hex: its origin is on the floor in the middle of the hex, its front +Z, turned by the
+// wider than the piece repeats it. A leaf turns on its hinge and a grille rises by the slab's own values (`swingDoor`, `riseOf`), and what rises above the wall's top (the
+// lowered one, where the wall is cut down) is cut off. A node named `frame` (and what hangs under it) stays still. A thing in a hex: its origin is on the floor in the middle of the hex, its front +Z, turned by the
 // model's `turn`. A node named `flame` (and what hangs under it) is drawn only while the thing gives light, as bright by night as by day, and casts no shadow. All the
 // things of one model are one instanced mesh, so they cost one draw call for each material.
 import { UNIT, riseOf } from './three-build.js';

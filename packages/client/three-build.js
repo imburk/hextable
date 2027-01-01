@@ -1051,7 +1051,7 @@ export function risePieces(p, q, riseAt) {
 }
 // `models(o)` says a thing is drawn with a table's model (objectmodels.js `info`): no slab is drawn for a door, no ring and post for a thing in a hex. Its place goes in
 // `modelled`, and what would have been drawn, or a stand-in of the model's size, goes in `ghost`, which is never drawn: the pointer names the thing by it. A door cut down
-// before the camera keeps its low slab, and a thing the party has not found is never asked for. The outline ring and a chest's gold are drawn beside the model.
+// before the camera is its model cut off at the lowered height (#2416), and a thing the party has not found is never asked for. The outline ring and a chest's gold are drawn beside the model.
 export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doors, mist = null, rise = null, models = null }) {
   const G = gridOf(map), b = new Builder(G), doorInfo = new Map(), modelled = [], ghost = new Builder(G);
   const cutting = cutIn !== null, high = (id) => cutting && floorData.some((f) => f.id === id), cut = cutIn ?? new Set();
@@ -1178,9 +1178,9 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     const d = doors.get(o.id), closing = Object.values(objectDef(o)?.states ?? {}).find((st) => st.blocks?.includes('move'));
     const shutCol = unseen ? [0.62, 0.3, 0.55] : (shut ? objectBlocks(o, 'sight') : closing?.blocks.includes('sight')) ? c : [0.3, 0.3, 0.32];
     const grille = isPortcullis(o);
-    if (tall && !unseen && models?.(o, true)) {
+    if (!unseen && models?.(o, true)) {       // #2416: in a lowered wall too, its model cut off at the lowered height
       const v = d ? d.v : shut ? 0 : 1, [p, q] = seg, dx = q[0] - p[0], dy = q[1] - p[1];
-      modelled.push({ id: o.id, seg, y0: baseOf(o.level), h: leaf, top: baseOf(o.level) + Math.max(FULL, wallH(o.level, p, q)), grille, v, outline: o.outlined ? outlineRgb(o.outlined.colour) : null });
+      modelled.push({ id: o.id, seg, y0: baseOf(o.level), h: leaf, top: baseOf(o.level) + (tall ? Math.max(FULL, wallH(o.level, p, q)) : LOW.wall), grille, v, outline: o.outlined ? outlineRgb(o.outlined.colour) : null });
       ghost.mark({ k: 'object', id: o.id });
       ghost.slab(p, grille || (d ? d.goal === 0 : shut) ? q : [p[0] - dy * 0.8, p[1] + dx * 0.8], baseOf(o.level), leaf, 0.09, c);
       continue;

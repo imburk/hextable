@@ -150,9 +150,32 @@ test('buildWalls hands a tall door over in place of its slab, and keeps the slab
   assert.equal(swinging.doorInfo.size, 0, 'no swinging slab beside the model');
 });
 
-test('no model for a door cut down, on a level lifted away, in an unexplored part, or not yet found', () => {
-  assert.equal(walls(MAP('closed'), { cut: new Set(['o:o1']) }).modelled.length, 0);
-  assert.equal(walls(MAP('closed'), { cut: null }).modelled.length, 0);
+// #2416: before, a door in a lowered wall was the slab whatever its state, and a pack's door was never seen on a phone.
+test('a door in a lowered wall is its model, cut off at the lowered height, and still named to a tap', () => {
+  const tall = walls(MAP('closed')).modelled[0];
+  for (const over of [{ cut: new Set(['o:o1']) }, { cut: null }]) {
+    const made = walls(MAP('broken'), over), d = made.modelled[0];
+    assert.equal(made.modelled.length, 1);
+    assert.equal(made.b.count, 0, 'no slab');
+    near(d.top - d.y0, 1.15, 'the lowered wall\'s height');
+    assert.ok(d.top < tall.top);
+    assert.equal(d.v, 1);
+    assert.deepEqual(made.ghost.marks.at(-1).tag, { k: 'object', id: 'o1' });
+  }
+  const swung = walls(MAP('open'), { cut: null, doors: new Map([['o1', { v: 0.3, goal: 1, tw: {} }]]) });
+  assert.equal(swung.modelled.length, 1);
+  assert.equal(swung.doorInfo.size, 0);
+});
+
+test('without a model, an open or broken door in a lowered wall stands out of its doorway, not in it as a shut one does', () => {
+  const [p, q] = walls(MAP('closed'), { cut: null }).modelled[0].seg.map(([x, y]) => [x * UNIT, y * UNIT]), len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+  // How far the furthest vertex of the leaf stands from the door's own line.
+  const off = (state) => { const { b } = walls(MAP(state), { cut: null, models: null }); return Math.max(...Array.from({ length: b.count }, (_, i) => Math.abs((q[0] - p[0]) * (b.d[i * 10 + 2] - p[1]) - (q[1] - p[1]) * (b.d[i * 10] - p[0])) / len)); };
+  assert.ok(off('closed') < 0.1, 'a shut leaf is in the doorway');
+  assert.ok(off('open') > 0.6 && off('broken') > 0.6, 'an open or broken one stands out of it');
+});
+
+test('no model for a door on a level lifted away, in an unexplored part, or not yet found', () => {
   assert.equal(walls(MAP('closed'), { ceiling: -1 }).modelled.length, 0);
   assert.equal(walls(MAP('closed'), { mist: () => true }).modelled.length, 0);
   const asked = [];
