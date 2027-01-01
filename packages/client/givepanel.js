@@ -23,6 +23,12 @@ const rarityWords = (r) => nice(r ?? '');
 export const blank = (who = null) => ({ mode: 'item', to: 'selected', who, q: '', pack: '', count: 1, base: '', damageType: '', spell: '', coins: {} });
 export const GIVE_TO = [['selected', 'The selected creature'], ['each', 'Each hero, the whole amount'], ['split', 'The heroes, split evenly']];
 
+// #2419: a hero is also picked by name, without selecting them on the map: the value is 'hero:<id>'. `aimed` is the form as the engine sees it (one creature).
+export const HERO = 'hero:';
+export const aimed = (f) => (String(f.to).startsWith(HERO) ? { ...f, to: 'selected', who: f.to.slice(HERO.length) } : f);
+// The list of "Give to": the selected creature, each hero by name, each and the split.
+export const giveOptions = (S, selected = '') => [['selected', selected ? `${GIVE_TO[0][1]}: ${selected}` : GIVE_TO[0][1]], ...heroes(S).map((e) => [HERO + e.id, e.name]), ...GIVE_TO.slice(1)];
+
 // The heroes of the party, in marching order: a player's character that is not dead. Companions and summons are not heroes.
 export function heroes(S) {
   return Object.values(S?.entities ?? {}).filter((e) => e.side === 'party' && e.kind === 'pc' && !e.dead)
@@ -81,7 +87,8 @@ export function purse(coins) {
 }
 
 // The action(s) a form means: { actions: [...] } or { error: words }. Nothing is sent from here.
-export function build(f, S) {
+export function build(form, S) {
+  const f = aimed(form);
   const to = f.to ?? 'selected', e = S?.entities?.[f.who];
   if (to === 'selected' ? !e : !heroes(S).length) return { error: to === 'selected' ? 'Select a creature first.' : 'There are no heroes to give to.' };
   if (f.mode === 'coins') {
@@ -112,7 +119,8 @@ export function build(f, S) {
 
 const coinWords = (p) => COIN_KINDS.filter((k) => p[k]).map((k) => `${p[k].toLocaleString('en')} ${k.toUpperCase()}`).join(', ');
 // What pressing the button will do, in plain words: the line under the form.
-export function words(f, S) {
+export function words(form, S) {
+  const f = aimed(form);
   const to = f.to ?? 'selected', e = S?.entities?.[f.who], hs = to === 'selected' ? [] : heroes(S), n = hs.length;
   if (to === 'selected' ? !e : !n) return to === 'selected' ? 'Select a creature on the map or in the list, then say what they get.' : 'There are no heroes to give to.';
   const who = to === 'selected' ? e.name : `each of the ${n} heroes`;
@@ -162,7 +170,7 @@ export function initGivePanel({ host, state, act, selected, toast }) {
   const $ = (id) => host.querySelector(`#${id}`);
   host.innerHTML = `
     <h3>Give</h3>
-    <label class="assign">Give to <select id="gv-to">${GIVE_TO.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+    <label class="assign">Give to <select id="gv-to"></select></label>
     <p class="note" id="gv-who" role="status"></p>
     <div class="gv-seg" role="group" aria-label="What to give">${MODES.map(([v, l]) => `<button type="button" class="gv-opt" data-mode="${v}" aria-pressed="false">${l}</button>`).join('')}</div>
     <div id="gv-item" class="gv-block">
@@ -178,10 +186,10 @@ export function initGivePanel({ host, state, act, selected, toast }) {
     <div class="row"><button type="button" id="gv-go" class="primary">Give</button></div>
     <div id="gv-change" class="gv-block" hidden></div>`;
 
-  const whoName = () => state()?.entities?.[f.who]?.name ?? '';
+  const whoName = () => state()?.entities?.[aimed(f).who]?.name ?? '';
   // Change coins (#2417): the selected hero's own purse, under what is given. `cc` is the open line's form, null when it is shut; `ccFor` whose it is.
   let cc = null, ccFor = null, ccDrawn = '';
-  const hero = () => { const e = state()?.entities?.[f.who]; return f.mode === 'coins' && f.to === 'selected' && e && heroes(state()).includes(e) ? e : null; };
+  const hero = () => { const a = aimed(f), e = state()?.entities?.[a.who]; return f.mode === 'coins' && a.to === 'selected' && e && heroes(state()).includes(e) ? e : null; };
   const changer = () => {
     const box = $('gv-change'), e = hero();
     if (ccFor !== (e?.id ?? null)) { cc = null; ccFor = e?.id ?? null; }
@@ -193,13 +201,18 @@ export function initGivePanel({ host, state, act, selected, toast }) {
     if (had) box.querySelector(`#${had}`)?.focus({ preventScroll: true });
   };
   const says = () => {
-    const S = state(), has = !!S?.entities?.[f.who], hs = heroes(S), sel = f.to === 'selected';
+    const S = state(), list = giveOptions(S, S?.entities?.[f.who]?.name);
+    if (!list.some(([v]) => v === f.to)) f.to = 'selected';      // a hero named here who is gone
+    // Written only when it changes, so an open list is never touched by an update.
+    const opts = list.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join(''), pick = $('gv-to');
+    if (pick.dataset.opts !== opts) { pick.dataset.opts = opts; pick.innerHTML = opts; }
+    pick.value = f.to;
+    const a = aimed(f), has = !!S?.entities?.[a.who], hs = heroes(S), sel = a.to === 'selected';
     $('gv-says').textContent = words(f, S);
     $('gv-go').disabled = sel ? !has : !hs.length;
     // The words are set only when they change, so a field being typed in (or a list being opened) is never touched by an update.
     const put = (el, t) => { if (el.textContent !== t) el.textContent = t; };
-    put($('gv-who'), sel ? (has ? `Giving to ${whoName()}. Select someone else on the map to change.` : 'Select a creature first.') : hs.length ? `Giving to ${hs.map((h) => h.name).join(', ')}.` : 'There are no heroes to give to.');
-    const opt = $('gv-to').options[0]; put(opt, has ? `The selected creature: ${whoName()}` : 'The selected creature');
+    put($('gv-who'), sel ? (has ? `Giving to ${whoName()}.${f.to === 'selected' ? ' Select someone else on the map to change.' : ''}` : 'Select a creature first.') : hs.length ? `Giving to ${hs.map((h) => h.name).join(', ')}.` : 'There are no heroes to give to.');
     changer();
   };
   const results = () => {
@@ -231,7 +244,7 @@ export function initGivePanel({ host, state, act, selected, toast }) {
     if (t.dataset.need) { f[t.dataset.need] = t.value; says(); }
     else if (t.dataset.xc === 'from') { cc = { from: t.value, to: cc.to }; changer(); }
     else if (t.dataset.xc === 'to') { cc.to = t.value; changer(); }
-    else if (t.id === 'gv-to') { f.to = GIVE_TO.some(([v]) => v === t.value) ? t.value : 'selected'; says(); }
+    else if (t.id === 'gv-to') { f.to = t.value; says(); }
   });
   host.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.id === 'gv-q') { ev.preventDefault(); ev.target.blur(); } });
   host.addEventListener('click', (ev) => {
