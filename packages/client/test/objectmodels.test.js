@@ -16,6 +16,7 @@ const load = (f) => import(pathToFileURL(join(tmp, f)).href);
 const THREE = await load('vendor/three/three.module.js');
 const BGU = await load('vendor/three/BufferGeometryUtils.js');
 const OM = await load('objectmodels.js');
+const Models = await load('models.js');
 const TB = await load('three-build.js');
 const { UNIT, riseOf } = TB;
 
@@ -114,11 +115,20 @@ test('a door keeps its model while the file of its new state loads', () => {
   assert.equal(dm.has('o1'), false);
 });
 
-test('on a phone the doors take a quarter of the memory for models and the rest keep the slab', () => {
+// #2416: the share was a fixed 12 MB: 19 things of about 1.4 MB drew 9, while four heroes left 25 MB of the 48 unused.
+test('on a phone things take what the creatures\' models leave free of the 48 MB, and never more', () => {
   const MB = 1024 * 1024;
-  assert.equal(OM.objectBudget(true), 12 * MB);
-  assert.equal(OM.objectBudget(false), Infinity);
-  const dm = new OM.ObjectModels(THREE, uniforms(), new THREE.Scene(), { budget: OM.objectBudget(true) }), models = fakeModels({ a: 7 * MB, b: 7 * MB, c: 4 * MB });
+  assert.equal(OM.objectBudget(true), 48 * MB);
+  assert.equal(OM.objectBudget(true, 22 * MB), 26 * MB);
+  assert.equal(OM.objectBudget(true, 60 * MB), 0);
+  assert.equal(OM.objectBudget(false, 60 * MB), Infinity);
+  const hero = { state: 'ready', bytes: 5 * MB }, sword = { state: 'ready', bytes: MB };
+  assert.equal(Models.bytesOf([hero, hero, sword, { state: 'loading' }, undefined]), 6 * MB, 'each file once');
+});
+
+test('things past the share keep today\'s drawing, and one drawn gives its model up when creatures need the memory', () => {
+  const MB = 1024 * 1024;
+  const dm = new OM.ObjectModels(THREE, uniforms(), new THREE.Scene(), { budget: 12 * MB }), models = fakeModels({ a: 7 * MB, b: 7 * MB, c: 4 * MB });
   const wanted = [['o1', 'a'], ['o2', 'b'], ['o3', 'c']];
   dm.plan(models, wanted);
   for (const ref of ['a', 'b', 'c']) { models.come(ref); dm.plan(models, wanted); }
@@ -126,6 +136,12 @@ test('on a phone the doors take a quarter of the memory for models and the rest 
   assert.deepEqual(models.dropped, ['b'], 'the one past the share is let go');
   assert.equal(dm.plan(models, wanted), false);
   assert.equal(models.entries.has('b'), false, 'and not asked for again');
+  dm.budget = OM.objectBudget(true, 41 * MB);       // a creature has come: 7 MB are left
+  assert.equal(dm.plan(models, wanted), true);
+  assert.deepEqual([...dm.chosen.keys()], ['o1']);
+  dm.budget = OM.objectBudget(true, 20 * MB);       // and gone again: all three fit
+  for (let i = 0; i < 3; i++) dm.plan(models, wanted);
+  assert.deepEqual([...dm.chosen.keys()], ['o1', 'o2', 'o3']);
 });
 
 // ---- which doors get a model ----

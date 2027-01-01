@@ -17,8 +17,9 @@ const OUTLINE_MIX = 0.6;
 const KEEP = 0.85;              // a model already drawn counts as this much nearer than it is (as `chooseModelled`), so two do not trade places
 const NO_CUT = 1e9;             // a thing in a hex is cut off nowhere
 
-// What the models of things may hold of a model cache: on a phone, a quarter of its memory for models. The rest keep today's drawing.
-export const objectBudget = (phone) => (phone ? modelBudget(true) / 4 : Infinity);
+// What the models of things may hold of a model cache: on a phone, what the models of the creatures drawn now (`creatures`, bytes) leave free of its memory for models, so
+// the two together never pass it and no creature gives up its model for a thing (#2416; before, a fixed quarter, with the rest of the memory often unused). Things past it keep today's drawing.
+export const objectBudget = (phone, creatures = 0) => (phone ? Math.max(0, modelBudget(true) - creatures) : Infinity);
 
 // How many copies of a piece `wide` long fill an opening `open` long (same units): one, until a second would be closer to the piece's own length.
 export const piecesOf = (open, wide) => Math.max(1, Math.round(open / Math.max(wide, 1e-6)));

@@ -133,6 +133,8 @@ export const handShape = (side, used, get) => (side === used ? get(true) : null)
 
 // How much a model may hold in memory before one nobody uses is freed (Decision 5): three quarters of renderer.md's 64 and 256 MB.
 export const modelBudget = (phone) => (phone ? 48 : 192) * 1024 * 1024;
+// What the models creatures are drawn with hold in memory, each file once: `entries` are the loaded entries of their figures and of what is in their hands (an entry still loading, or none, is nothing).
+export const bytesOf = (entries) => [...new Set(entries)].reduce((n, e) => n + (e?.state === 'ready' ? e.bytes : 0), 0);
 // Every texture a material holds (any property that is a texture: map, normal, emissive, roughness, occlusion, and what the KHR_materials_* extensions add), once each.
 export function texturesOf(material, into = new Set()) {
   for (const m of Array.isArray(material) ? material : [material]) {

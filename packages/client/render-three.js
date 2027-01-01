@@ -25,7 +25,7 @@ let GD = null;
 let FG = null;
 const blockOf = (id) => (Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[id] : Object.hasOwn(CONTENT.summons, id) ? CONTENT.summons[id] : undefined);
 import { CONTENT } from './shared/content/index.js';
-import { Models, addSheet, attackTiming, clipFor, emptyPack, fit, handShape, letGo, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel, sheetUse, usedSide } from './models.js';
+import { Models, addSheet, attackTiming, clipFor, emptyPack, fit, handShape, letGo, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel, sheetUse, usedSide, bytesOf } from './models.js';
 import { ObjectModels, objectBudget } from './objectmodels.js';       // #2213, #2220
 import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, wellsOf, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeShot, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, OPEN, OPEN_GLSL, openedAt, openSteps, hiddenCount, meetsKept, outsideStone, jitter, roofedOver } from './three-build.js';
 
@@ -701,9 +701,17 @@ export class ThreeRenderer {
     }
     if (!wanted.length && !this.things) return false;
     this.things ??= new ObjectModels(THREE, this.u, this.scene, { budget: objectBudget(this.phone) });
+    if (this.phone) this.things.budget = objectBudget(true, bytesOf(this.#creatureModels()));       // #2416: what the creatures leave free, as it is now
     const changed = wanted.length ? this.things.plan(this.#tableModels(), wanted) : this.things.clear();
     if (changed) { this.wallsDirty = true; this.dirty = true; }
     return changed;
+  }
+  // The loaded entries creatures are drawn with now, or are about to be: the figures and held items of those drawn as models, and the file of each one the cap lets be a model.
+  #creatureModels() {
+    const out = [];
+    for (const a of this.actors.values()) if (a.pup) out.push(a.pup.entry, a.pup.held.l?.entry, a.pup.held.r?.entry);
+    for (const id of this.capSet) { const e = this.state.entities[id], c = e && this.#choice(e); if (c) out.push((c.table ? this.tbl?.models : this.models)?.entries.get(c.id)); }
+    return out;
   }
   // What buildWalls and buildFlames ask of each thing: what stands for it (objectmodels.js `info`), null where no model is drawn at all.
   #modelled() { const m = this.things; return m ? (o, door) => m.info(o.id, door) : null; }
