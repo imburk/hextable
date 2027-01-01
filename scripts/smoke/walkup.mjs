@@ -215,6 +215,7 @@ async function hosted(browser, url, label) {
         await closeMenu(host);
         await host.evaluate(FIGHTER);
         await wait(phone, () => Object.values(window.hextable.state?.entities ?? {}).some((e) => e.name === 'Wen'), null, 20000);
+        await wait(host, () => Object.values(window.hextable.state?.entities ?? {}).some((e) => e.name === 'Wen'), null, 20000);       // the phone may be told first
         hero = await state(host, (S) => Object.values(S.entities).find((e) => e.name === 'Wen').id);
         await chipPick(phone, 'Play as Wen', 'tap');
         await wait(host, (W) => !!window.hextable.state.entities[W].owner, hero);
