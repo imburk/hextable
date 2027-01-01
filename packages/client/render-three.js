@@ -697,7 +697,7 @@ export class ThreeRenderer {
       const seg = objectSegment(o, this.G);
       if (!seg && this.grey?.(o.level, cellCol(o.at))) continue;
       const w = seg ? { x: ((seg[0][0] + seg[1][0]) / 2) * UNIT, z: ((seg[0][1] + seg[1][1]) / 2) * UNIT } : this.G.toWorld(o.at);
-      wanted.push([o.id, m.ref, { scale: m.scale, turn: m.turn, dist: Math.hypot(w.x - this.cam.x, w.z - this.cam.z) }]);
+      wanted.push([o.id, m.ref, { scale: m.scale, turn: (m.turn ?? 0) + (o.turn ?? 0), dist: Math.hypot(w.x - this.cam.x, w.z - this.cam.z) }]);
     }
     if (!wanted.length && !this.things) return false;
     this.things ??= new ObjectModels(THREE, this.u, this.scene, { budget: objectBudget(this.phone) });
