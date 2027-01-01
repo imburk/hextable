@@ -198,3 +198,14 @@ test('a mount and its rider, or a master and its companion, are one tick that na
   ok(FH.fightAction(rows(s).others[0].entry, { take: groups[1].map((e) => e.id) }));
   assert.ok(s.entities[master.id] && s.entities[pet.id] && !s.entities[wolf.id] && !s.entities[goblin.id]);
 });
+
+test('what goes with a hero who is not in this fight is not offered, nor a companion whose master lies dead', () => {
+  const { s, ok } = game();
+  ok({ type: 'jump', pin: 'p-tavern' });
+  const add = (monster, r) => { ok({ type: 'spawn', monster, at: { q: 0, r } }); return Object.values(s.entities).at(-1); };
+  const horse = add('wolf', 3), hound = add('wolf', 6), master = add('goblin-warrior', 9), pet = add('wolf', -3), free = add('goblin-warrior', -6);
+  s.entities.wizard.riding = { on: horse.id }; horse.rider = 'wizard'; hound.bond = { to: 'wizard' }; (s.world.at ??= {}).wizard = 'elsewhere';
+  pet.bond = { to: master.id }; master.dead = true;
+  const who = ['fighter', 'rogue', 'cleric'];
+  assert.deepEqual(FH.takeable(s, fightChoices(s, who), who).flat().map((e) => e.id), [free.id]);
+});
