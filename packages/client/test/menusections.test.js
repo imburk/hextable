@@ -10,7 +10,7 @@ const between = (from, to) => { const a = html.indexOf(from), b = html.indexOf(t
 const dm = between('<section id="dm" class="tabpanel"', '<section id="settings" class="tabpanel"');
 const setup = between('<section id="settings" class="tabpanel"', '<section id="about" class="tabpanel"');
 
-const DM_SCREENS = [['fight', 'Undo and the fight'], ['creatures', 'Creatures'], ['map', 'Map, sight and light'], ['rules', 'Table rules'], ['time', 'Party and time'], ['notes', 'My notes'], ['scenes', 'Scenes and handouts'], ['file', 'Table file']];
+const DM_SCREENS = [['fight', 'Undo and the pace'], ['creatures', 'Creatures'], ['map', 'Map, sight and light'], ['rules', 'Table rules'], ['time', 'Party and time'], ['notes', 'My notes'], ['scenes', 'Scenes and handouts'], ['file', 'Table file']];
 
 test('DM tools lists the seven screens of Decision 4d and My notes (#2333), then all of them on one page', () => {
   const rows = [...dm.matchAll(/class="menu-row" data-sec="([\w-]+)"><span class="mr-name">([^<]+)<\/span><span class="mr-sum">([^<]*)</g)].map((m) => [m[1], m[2], m[3]]);
@@ -29,7 +29,7 @@ test('every DM control is on one of the screens; only what waits for the DM is a
   // And the four everyday tools (#2143), which only open a place further down.
   // And "Atlas and travel" (#2187), a row of its own that opens the atlas, so it is found without opening a screen.
   // And "Shops and loot" (#2402), a row of its own that opens the shops.
-  for (const id of top) assert.ok(/^(dm|dm-quick|dmq-add|dmq-roll|dmq-room|dmq-hurt|dm-table|dm-fallen|dm-fallen-open|dm-rewards|dm-rewards-open|dm-travel-ul|dm-travel|dm-shoprow|dm-waiting-ul|dm-waiting-li|dm-waiting|dm-waiting-n|dm-waiting-says|dm-override|dmo-h|dmo-who|dmo-amt|dmo-heal|dmo-dmg|dmo-full|dmo-move|dmo-cond|dmo-cond-set|dmo-cond-clear|dmo-skip|dmo-undo|dmo-window)$/.test(id), `${id} is above the list of screens`);
+  for (const id of top) assert.ok(/^(dm|dm-fight|dm-start|dm-end|dm-auto|dm-quick|dmq-add|dmq-roll|dmq-room|dmq-hurt|dm-table|dm-fallen|dm-fallen-open|dm-rewards|dm-rewards-open|dm-travel-ul|dm-travel|dm-shoprow|dm-waiting-ul|dm-waiting-li|dm-waiting|dm-waiting-n|dm-waiting-says|dm-override|dmo-h|dmo-who|dmo-amt|dmo-heal|dmo-dmg|dmo-full|dmo-move|dmo-cond|dmo-cond-set|dmo-cond-clear|dmo-skip|dmo-undo|dmo-window)$/.test(id), `${id} is above the list of screens`);
   // After the last screen closes, nothing but the panel's own end.
   const tail = dm.slice(dm.lastIndexOf('</div>') + 6).trim();
   assert.equal(tail, '</section>', 'no section sits outside the screens, where it would always show');
@@ -40,10 +40,11 @@ test('every DM control is on one of the screens; only what waits for the DM is a
   for (const id of ids) assert.equal(dm.split(` id="${id}"`).length - 1, 1, `#${id}`);
 });
 
-test('a rule of the table is on Table rules, and what runs a fight on Undo and the fight', () => {
+test('a rule of the table is on Table rules, Undo and the pace are one screen, and what runs a fight heads DM tools', () => {
   const screen = (k) => { const a = dm.indexOf(`id="dm-sec-${k}"`), b = dm.indexOf('<div class="sec-screen"', a + 1); return dm.slice(a, b < 0 ? undefined : b); };
   for (const id of ['dm-dice-throw', 'dm-conclusion', 'dm-xpshare', 'dm-engage', 'dm-cover', 'dm-climb', 'dm-square']) assert.ok(screen('rules').includes(`id="${id}"`), `#${id} is a table rule`);
-  for (const id of ['dm-undo', 'dm-redo', 'dm-start', 'dm-end', 'dm-auto', 'dm-pace']) assert.ok(screen('fight').includes(`id="${id}"`), `#${id} runs the fight`);
+  for (const id of ['dm-undo', 'dm-redo', 'dm-pace']) assert.ok(screen('fight').includes(`id="${id}"`), `#${id} is on Undo and the pace`);
+  for (const id of ['dm-start', 'dm-end', 'dm-auto']) assert.ok(dm.indexOf(`id="${id}"`) < dm.indexOf('id="dm-waiting-ul"'), `#${id} is at the top of DM tools`);
   for (const id of ['dm-spawn', 'dm-place', 'dm-chars', 'dm-qe']) assert.ok(screen('creatures').includes(`id="${id}"`), `#${id} is about creatures`);
   for (const id of ['dm-edit', 'dm-sight', 'dm-ambient', 'dm-places']) assert.ok(screen('map').includes(`id="${id}"`), `#${id} is about the map`);
 });

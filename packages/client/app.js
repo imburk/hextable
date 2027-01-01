@@ -2962,7 +2962,7 @@ $('dmo-window').onclick = () => act({ type: 'legendary', done: true });
 
 function renderDM() {
   SR.sync(S);
-  $('dm-end').disabled = !S.encounter; $('dm-start').disabled = !!S.encounter;
+  for (const [id, on] of [['dm-start', !S.encounter], ['dm-end', !!S.encounter]]) { $(id).hidden = !on; $(id).disabled = !on; }      // #2419: one button at the top of DM tools
   $('dm-engage').checked = S.settings.autoEngage; $('dm-passive').value = S.settings.passiveFind ?? 'off'; $('dm-engage-range').value = String(S.settings.engageRange ?? 10);
   renderMarch();
   if (isDM()) { ASK.sync(); GIVE.sync(); }
