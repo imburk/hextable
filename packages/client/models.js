@@ -367,6 +367,14 @@ export class Puppet {
     const held = [other, this.held.l, this.held.r];
     for (const m of h.srcs) if (!held.some((x) => x?.srcs.has(m)) && !this.meshes.some((o) => o.material === this.mats.get(m))) { this.mats.get(m)?.dispose(); this.mats.delete(m); }       // two of one weapon share their materials, and a pack may name the figure's own file
   }
+  // About `n` points of the figure as it is posed now, in the model's own space ([x, y, z, ...]; what it holds is not counted): where its body is, for a renderer that keeps a lying one in its space (#2416).
+  points(n = 160) {
+    this.root.updateMatrixWorld(true);
+    const back = this.root.matrixWorld.clone().invert(), v = this.root.position.clone(), seen = this.meshes.filter((m) => m.visible), out = [];
+    const step = Math.max(1, Math.floor(seen.reduce((t, m) => t + m.geometry.attributes.position.count, 0) / n));
+    for (const m of seen) for (let i = 0; i < m.geometry.attributes.position.count; i += step) { m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld).applyMatrix4(back); out.push(v.x, v.y, v.z); }
+    return out;
+  }
   has(beat) { return !!clipFor(this.def.clips, beat); }
   hasClip(name) { return this.entry.clips.has(name); }
   // The stance's clip for a beat, where there is one and the figure has it (yet), else null.

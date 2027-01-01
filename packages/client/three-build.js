@@ -103,6 +103,39 @@ export function lay({ roll = 0, sink = 0 }, x, y, z, yaw, tilt, k = 1) {
   return [c * ct, st, -s * ct, 0, -c * st * h, ct * h, s * st * h, 0, s, 0, c, 0, x + 0.42 * k * st * c, y + 0.24 * k * st, z - 0.42 * k * st * s, 1];
 }
 
+// #2416: a Medium or smaller creature that lies down stays inside its own space, as far as its shape allows: a body tipped about its feet lay across the next cell and hid whose it was.
+export const liesInSpace = (size) => !['large', 'huge', 'gargantuan'].includes(size);
+// The points of a piece's shape [x, y, z, ...], each once, from a builder's vertices (`d`, ten numbers a vertex).
+export function pointsOf(d) {
+  const seen = new Set(), out = [];
+  for (let i = 0; i < d.length; i += 10) { const k = `${Math.round(d[i] * 50)},${Math.round(d[i + 1] * 50)},${Math.round(d[i + 2] * 50)}`; if (!seen.has(k)) { seen.add(k); out.push(d[i], d[i + 1], d[i + 2]); } }
+  return out;
+}
+const LIE_ANGLES = 24, LIE_BIAS = 0.28;
+// The matrix `m` (column-major, as `model` and `lay` give) moved so that the shape `pts` it draws lies in the cell whose middle is (x, z): its longest line across the floor is centred
+// there; one longer than the cell is across its flats is turned toward the nearest corner, the longest way across (a tie goes one way, so it does not flicker), and one longer than that
+// too is shrunk to it. `w`, 0 to 1, is how far it has gone down, so a fall and a getting up stay smooth. The height of `m` is not changed.
+export function laidIn(m, pts, x, z, w, G = HEX) {
+  if (!(w > 0) || !pts.length) return m;
+  const flat = [];
+  for (let i = 0; i < pts.length; i += 3) flat.push(m[0] * pts[i] + m[4] * pts[i + 1] + m[8] * pts[i + 2] + m[12] - x, m[2] * pts[i] + m[6] * pts[i + 1] + m[10] * pts[i + 2] + m[14] - z);
+  const span = (a) => { const c = Math.cos(a), s = Math.sin(a); let lo = Infinity, hi = -Infinity; for (let i = 0; i < flat.length; i += 2) { const v = flat[i] * c + flat[i + 1] * s; if (v < lo) lo = v; if (v > hi) hi = v; } return [lo, hi]; };
+  let len = -1, axis = 0;
+  for (let k = 0; k < LIE_ANGLES; k++) { const a = (k * Math.PI) / LIE_ANGLES, [lo, hi] = span(a); if (hi - lo > len + 1e-6) { len = hi - lo; axis = a; } }
+  const u = span(axis), v = span(axis + Math.PI / 2), mu = (u[0] + u[1]) / 2, mv = (v[0] + v[1]) / 2;
+  const cx = Math.cos(axis) * mu - Math.sin(axis) * mv, cz = Math.sin(axis) * mu + Math.cos(axis) * mv;
+  const corners = shapeOf(G), R = Math.max(...corners.map(([a, b]) => Math.hypot(a, b)));
+  const across = 2 * Math.min(...corners.map((a, i) => { const b = corners[(i + 1) % corners.length]; return Math.hypot(a[0] + b[0], a[1] + b[1]) / 2; }));
+  const wrap = (a) => a - Math.PI * Math.round(a / Math.PI);       // a line has no front: angles half a turn apart are one
+  const toCorner = corners.map(([a, b]) => wrap(Math.atan2(b, a) - axis)).reduce((best, d) => (Math.abs(d - LIE_BIAS) < Math.abs(best - LIE_BIAS) ? d : best));
+  const turn = toCorner * Math.max(0, Math.min(1, (len - across + 0.2) / 0.2)) * w;
+  const k = 1 - (1 - Math.min(1, (2 * R) / len)) * w, c = Math.cos(turn) * k, s = Math.sin(turn) * k, out = m.slice();
+  for (const j of [0, 4, 8]) { out[j] = c * m[j] - s * m[j + 2]; out[j + 1] = m[j + 1] * k; out[j + 2] = s * m[j] + c * m[j + 2]; }
+  const tx = m[12] - x - cx * w, tz = m[14] - z - cz * w;
+  out[12] = x + c * tx - s * tz; out[14] = z + s * tx + c * tz;
+  return out;
+}
+
 // A fingerprint of what the sight rules say the party sees now, so the ground is rebuilt when it changes.
 export function sightSig(sight) {
   if (!sight) return '';
