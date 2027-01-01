@@ -146,8 +146,9 @@ async function drawers(browser, url) {
         // Starting a fight: on the screen without a swipe, one button, with the monsters' switch.
         for (const id of ['dm-start', 'dm-auto']) if (!(await box(page, id)).inView) throw new Error(`#${id} needs a swipe`);
         if (await shown(page, '#dm-end')) throw new Error('End the fight shows with no fight');
-        const up = await hidden(['btn-menu', 'chat-open']);
+        const up = await hidden(['turn-end', 'chat-open']);
         if (up.length) throw new Error(`floating over DM tools: ${up}`);
+        if (!(await hidden(['btn-menu'])).length) throw new Error('the die left its strip under the page');
         // Give names a hero, whoever is selected.
         await page.evaluate(() => window.hextable.drawer.open('dm/creatures')); await menuStill(page);
         await page.locator('#dm-sec-creatures .fold-bar', { hasText: 'Give item' }).tap();
@@ -156,7 +157,7 @@ async function drawers(browser, url) {
         await page.locator('#gv-go').tap();
         await wait(page, () => JSON.stringify(window.hextable.state.entities.cleric).includes('Silver bell'));
         await closeMenu(page);
-        if (!(await hidden(['btn-menu'])).length) throw new Error('the die did not come back');
+        if (!(await hidden(['chat-open'])).length) throw new Error('chat did not come back after the page');
         await press(page, touch, '#menu-open'); await waitShown(page, '#menu-root'); await menuStill(page);
         await press(page, touch, '#menu-root [data-go="dm"]'); await waitShown(page, '#dm-override'); await menuStill(page);
         await page.evaluate(() => { const h = window.hextable, e = h.state.entities.rogue; document.getElementById('dm-auto').checked = false; h.act({ type: 'setting', key: 'autoEngage', value: false }); h.act({ type: 'startEncounter', center: e.pos, radius: 8 }); });

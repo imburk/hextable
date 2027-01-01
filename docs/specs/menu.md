@@ -355,11 +355,11 @@ Each of these was the designer's call. Say the word and it changes.
 ## Build notes: the phone's drawers (#2419)
 
 - **The fight heads DM tools.** "Call for initiative…" (in a fight, "End the fight": one button, `#dm-start` or `#dm-end`) and "Run
-  monsters automatically" are the first block of DM tools. The section that held them is "Undo and the pace" (Take back; the pace).
-- **A phone (under 900 px wide, or 500 px high or less).** While a page of the menu is out, the die, End turn, Say, Atlas, Undo,
-  Redo and the health note are not shown, and the page takes the strip they stood in. While a character's sheet is out, Say,
-  Atlas, Undo and Redo are not shown; the die (it puts the sheet away) and End turn are the sheet's own and stay. Questions and
-  dice boxes are elements of their own and stay. A computer is unchanged.
+  monsters automatically" are the first block of DM tools, under "Waiting for you" when something waits. The section that held them is "Undo and the pace" (Take back; the pace).
+- **A phone (under 900 px wide, or 500 px high or less).** While a page of the menu is out, End turn, Say, Atlas, Undo, Redo and the
+  health note are not shown. The die stays in its strip under the page: it brings the sheet in the page's place. While a character's
+  sheet is out, Say, Atlas, Undo and Redo are not shown; the die (it puts the sheet away) and End turn are the sheet's own and stay.
+  Questions and dice boxes are elements of their own and stay. A computer is unchanged.
 - **Say keeps its place** in the row beside the die: it is the button nearest the edge the row hangs from, so Undo and Redo leaving
   after 8 s move nothing under a finger that aims at it.
 - **DM override** opened with a dead creature selected shows a living one (whose turn it is, else a hero who is down). The selection

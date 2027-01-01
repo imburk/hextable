@@ -215,12 +215,12 @@
     </section>
     <section id="dm" class="tabpanel" role="region" aria-labelledby="drawer-title" data-sec="" data-acc data-flat hidden>
   <!-- DM tools (docs/specs/one-token-menu.md, M5): what waits is on top (the to-do tray is under "Waiting for you" on the first level since M6); then a list of seven screens, one tap each (the menu's third level, drawer.js). Every id is kept. -->
-  <!-- #2419: starting and ending a fight, and who runs the monsters, are the first thing of DM tools. app.js shows the one button that applies. -->
-  <div id="dm-fight" role="group" aria-label="The fight"><div class="row"><button type="button" id="dm-start">Call for initiative…</button><button type="button" id="dm-end" hidden>End the fight</button></div>
-    <label class="check"><input type="checkbox" id="dm-auto" checked> Run monsters automatically</label></div>
   <ul id="dm-waiting-ul" class="menu-list" aria-label="Waiting for you">
     <li id="dm-waiting-li" hidden><button type="button" class="menu-row" id="dm-waiting"><span class="mr-name">Waiting for you (<span id="dm-waiting-n"></span>)</span><span class="mr-sum" id="dm-waiting-says"></span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
   </ul>
+  <!-- #2419: starting and ending a fight, and who runs the monsters, head DM tools, under what waits for the DM. app.js shows the one button that applies. -->
+  <div id="dm-fight" role="group" aria-label="The fight"><div class="row"><button type="button" id="dm-start">Call for initiative…</button><button type="button" id="dm-end" hidden>End the fight</button></div>
+    <label class="check"><input type="checkbox" id="dm-auto" checked> Run monsters automatically</label></div>
   <!-- The four everyday tools (#2143): each opens its place below and brings it into view. app.js wires them. -->
   <div id="dm-quick" class="dmq" role="group" aria-label="Everyday tools"><button type="button" id="dmq-add">Add a creature</button><button type="button" id="dmq-roll">Ask for a roll</button><button type="button" id="dmq-room">Show a room</button><button type="button" id="dmq-hurt">Damage or condition</button></div>
   <!-- DM override (#1733): the things that unstick a game, on the first screen of DM tools, so the die and DM tools reach them in two taps. Only existing actions: harm, mend, setHp, place, endTurn, legendary (done), undo. A waiting question needs nothing here: the menu folds away under it and the DM's own card for it (reactionprompt.js) answers it. -->

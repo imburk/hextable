@@ -82,7 +82,7 @@ async function link(browser, url) {
         await openMenu(phone, []); await waitShown(phone, '#link-line');
         const said = (await phone.textContent('#link-line')).trim();
         if (!/^Connection: Good/.test(said) || !/Connected/.test(said) || !/The DM's connection: good/.test(said)) throw new Error(`the line says "${said}"`);
-        const line = await phone.evaluate(() => { const l = document.getElementById('link-line'), r = l.getBoundingClientRect(), die = document.getElementById('btn-menu'), foot = getComputedStyle(die).visibility === 'hidden' ? innerHeight : die.getBoundingClientRect().top; return { button: l.matches('button') || !!l.querySelector('button'), shape: !!l.querySelector('.ld-good svg'), whole: r.left >= 0 && r.right <= innerWidth && r.bottom <= foot + 1,       /* #2419: on a phone the die is out of an open page's way */ sw: document.documentElement.scrollWidth, iw: innerWidth }; });
+        const line = await phone.evaluate(() => { const l = document.getElementById('link-line'), r = l.getBoundingClientRect(), d = document.getElementById('btn-menu').getBoundingClientRect(); return { button: l.matches('button') || !!l.querySelector('button'), shape: !!l.querySelector('.ld-good svg'), whole: r.left >= 0 && r.right <= innerWidth && r.bottom <= d.top + 1, sw: document.documentElement.scrollWidth, iw: innerWidth }; });
         if (line.button || !line.shape || !line.whole || line.sw > line.iw) throw new Error(`the line: ${JSON.stringify(line)}`);
         await shot(phone, 'link-good-note');
         await closeMenu(phone);

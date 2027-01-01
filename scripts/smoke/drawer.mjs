@@ -147,9 +147,7 @@ async function drawerPass(browser, url, label, opts) {
           if (x.l < 0 || x.r > vp.width) throw new Error(`${x.name} is off the screen: ${JSON.stringify(x)}`);
         }
         for (let i = 1; i < syms.length; i++) if (syms[i].t < syms[i - 1].b - 1) throw new Error(`${syms[i].name} and ${syms[i - 1].name} overlap`);
-        if (!(await page.evaluate(() => { const q = document.getElementById('btn-menu').getBoundingClientRect(); return document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)?.closest('#btn-menu') !== null; }))) { if (!phone) throw new Error('the list covers the die'); }
-        // #2419: on a phone the die is out of the way of the list.
-        if (phone && (await page.evaluate(() => getComputedStyle(document.getElementById('btn-menu')).visibility)) !== 'hidden') throw new Error('the die floats over the list');
+        if (!(await page.evaluate(() => { const q = document.getElementById('btn-menu').getBoundingClientRect(); return document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)?.closest('#btn-menu') !== null; }))) throw new Error('the list covers the die');
         if (await page.$('#drawer-tabs')) throw new Error('the old tab strip is still there');
         if (await page.$('#arc')) throw new Error('a part of the arc is still in the page');
         // The note about the health ring, once on a device: one line and Got it.
@@ -231,12 +229,11 @@ async function drawerPass(browser, url, label, opts) {
         if ((await page.evaluate(() => document.activeElement?.dataset.sec)) !== 'all') throw new Error('back did not leave focus on the row that was chosen');
         if ((await page.textContent('#drawer-title')) !== 'DM tools') throw new Error('the heading after going back');
       });
-      if (phone) await run.do('on a phone the menu and its page run to the bottom edge, with no die over them and nothing of the old strip above its head', async () => {
-        const d = await rectOf(page, '#drawer');
+      if (phone) await run.do('on a phone the menu runs to the bottom edge, its page ends above the die, with nothing of the old strip above its head', async () => {
+        const d = await rectOf(page, '#drawer'), t = await rectOf(page, '#btn-menu');
         if (d.vh - d.b > 1) throw new Error(`the sheet stops ${d.vh - d.b} px short of the bottom`);
         const lv = await page.evaluate(() => document.getElementById('menu-levels').getBoundingClientRect().bottom);
-        if (d.b - lv > 2) throw new Error(`the screen stops ${d.b - lv} px short of the foot of the menu`);
-        if ((await page.evaluate(() => getComputedStyle(document.getElementById('btn-menu')).visibility)) !== 'hidden') throw new Error('the die floats over the menu');
+        if (lv > t.t + 1) throw new Error(`the screen (${lv}) runs under the token (${t.t})`);
         if (await page.evaluate(() => { const h = document.getElementById('drawer-head').getBoundingClientRect(), d = document.getElementById('drawer-handle').getBoundingClientRect(); return h.top > d.bottom + 2; })) throw new Error('something stands between the handle and the head of the sheet');
       });
       await run.do('the die stays exactly where it is while the list comes out, a page opens, the place changes, and it closes', async () => {
@@ -388,7 +385,7 @@ async function drawerPass(browser, url, label, opts) {
               const body = document.getElementById('drawer-body').getBoundingClientRect(), tok = document.getElementById('btn-menu').getBoundingClientRect();
               const bars = [...document.querySelectorAll(`#${p} > .acc-sec:not([hidden]) .acc-bar`)].map((b) => { const r = b.getBoundingClientRect(); return { sec: b.dataset.sec, top: r.top, bottom: r.bottom, h: r.height, open: b.getAttribute('aria-expanded') === 'true', tip: getComputedStyle(b.querySelector('.acc-tip')).display !== 'none' }; });
               const box = document.querySelector(`#${p} > .acc-sec.open > .acc-body`), r = box?.getBoundingClientRect();
-              return { bars, body: [body.top, body.bottom], tok: getComputedStyle(document.getElementById('btn-menu')).visibility === 'hidden' ? innerHeight : tok.top, /* #2419: hidden on a phone, it limits nothing */ box: r ? [r.top, r.bottom, r.height] : null, scrolls: box ? getComputedStyle(box).overflowY : '', bodyScroll: document.getElementById('drawer-body').scrollTop, open: bars.filter((b) => b.open).map((b) => b.sec).join(), i: bars.findIndex((b) => b.sec === want) };
+              return { bars, body: [body.top, body.bottom], tok: tok.top, box: r ? [r.top, r.bottom, r.height] : null, scrolls: box ? getComputedStyle(box).overflowY : '', bodyScroll: document.getElementById('drawer-body').scrollTop, open: bars.filter((b) => b.open).map((b) => b.sec).join(), i: bars.findIndex((b) => b.sec === want) };
             }, [panel, sec]);
             if (at.open !== sec) throw new Error(`${leaf}: ${at.open} open after a tap on ${sec}`);
             if (at.bars.some((b) => b.h < 44 || b.tip)) throw new Error(`${leaf}/${sec}: a bar is under 44 px or still shows its tip: ${JSON.stringify(at.bars)}`);
@@ -785,13 +782,14 @@ async function drawerLandscape(browser, url) {
         if (t.t < 0 || t.b > 390 || t.l < 0 || t.r > 844 || t.w < 44 || t.h < 44) throw new Error(`the token is at ${JSON.stringify(t)}`);
         if (await page.$('#dock')) throw new Error('the dock is still in the page');
       });
-      await run.do('the menu button opens the list in a column: every row is on the screen sideways, at least 44 px, and the die is out of its way (#2419); a row opens its page', async () => {
+      await run.do('the menu button opens the list in a column: every row is on the screen sideways, at least 44 px, and the column does not run under the die; a row opens its page', async () => {
         const mb = await boxOf('#menu-open');
         if (mb.w < 44 || mb.h < 44 || mb.l < 0 || mb.t < 0) throw new Error(`the menu button is at ${JSON.stringify(mb)}`);
         await page.tap('#menu-open'); await waitShown(page, '#menu-root');
         await sleep(1200);
         const syms = await page.$$eval('#menu-root .pr, #menu-root .menu-row', (x) => x.filter((e) => !e.hidden && e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return { k: e.dataset.go || e.dataset.id || e.id, t: r.top, b: r.bottom, l: r.left, r: r.right, h: r.height, w: r.width }; }));
         if (syms.length < 7) throw new Error(`rows: ${JSON.stringify(syms)}`);
+        const tok = await boxOf('#btn-menu');
         for (const r of syms) {
           if (r.h < 44 || r.w < 44) throw new Error(`row ${r.k} is ${r.w} x ${r.h}`);
           if (r.l < 0 || r.r > 844) throw new Error(`row ${r.k} is off the screen: ${JSON.stringify(r)}`);
@@ -802,7 +800,8 @@ async function drawerLandscape(browser, url) {
         if (dr.h < 300) throw new Error(`the menu is only ${dr.h} high`);
         const back = await boxOf('#drawer-back');
         if (back.h < 44 || back.w < 44) throw new Error(`the way back to the list is ${back.w} x ${back.h}`);
-        if ((await page.evaluate(() => getComputedStyle(document.getElementById('btn-menu')).visibility)) !== 'hidden') throw new Error('the die floats over the menu');
+        const lv = await boxOf('#menu-levels');
+        if (lv.l < tok.r && lv.r > tok.l && lv.b > tok.t + 1) throw new Error(`the screen runs under the token: ${JSON.stringify([lv, tok])}`);
       });
       await run.do('Settings is reached by taps, one setting changes, and closing leaves the token where it was', async () => {
         await openMenu(page, 'settings/menu');
