@@ -8,7 +8,7 @@
 // are drawn when it is off. The governor gives them up before it gives up any pixel ratio.
 import * as THREE from './vendor/three/three.module.js';
 import { HEX, gridOf, col as cellCol } from './shared/grid.js';
-import { footprint, ground, surfaces, under, waterAt } from './shared/space.js';
+import { STEP_FREE, deckCells, footprint, ground, surfaces, under, waterAt } from './shared/space.js';
 import { breathView } from './breath.js';
 import { keepNames, shiftIn, tierOf, labelMarks, leaderIds, leadWords, floatY, TIER, onSpot } from './labels.js';
 import { symbol, MARK_SYMBOLS } from './symbols.js';       // #2022: the marks of a module's places       // #1945: labelMarks, leaderIds: the lead mark
@@ -692,6 +692,7 @@ export class ThreeRenderer {
   // is not drawn at all here (not yet found, on a level lifted away, in a part not explored) asks for none. When what is drawn changes, the walls are built again: true.
   #planObjects() {
     const sheet = this.modelMode !== 'off' && this.tbl ? this.#sheet() : null, map = this.state.map, wanted = [];
+    this.decks = [];       // #2423: the vehicles whose model says how high its deck is (`#aboard`)
     if (sheet?.objects) for (const o of map.objects) {
       const m = Object.hasOwn(sheet.objects, o.id) ? sheet.models[sheet.objects[o.id]] : null;
       if (!m || !Object.hasOwn(this.tbl.pack.models, m.ref) || objectDef(o)?.states[o.state]?.hidden || (map.levels.find((l) => l.id === o.level)?.z ?? 0) > this.ceiling) continue;
@@ -699,6 +700,8 @@ export class ThreeRenderer {
       if (!seg && this.grey?.(o.level, cellCol(o.at))) continue;
       const w = seg ? { x: ((seg[0][0] + seg[1][0]) / 2) * UNIT, z: ((seg[0][1] + seg[1][1]) / 2) * UNIT } : this.G.toWorld(o.at);
       wanted.push([o.id, m.ref, { scale: m.scale, turn: (m.turn ?? 0) + (o.turn ?? 0), dist: Math.hypot(w.x - this.cam.x, w.z - this.cam.z) }]);
+      const def = m.deck ? objectDef(o) : null;
+      if (def?.carries) this.decks.push({ id: o.id, lift: m.deck * UNIT, z: (map.levels.find((l) => l.id === o.level)?.z ?? 0) + (map.levels.find((l) => l.id === o.level)?.tiles[cellCol(o.at)]?.h ?? 0), cells: new Set(deckCells(map, o, def.deck).map(cellCol)) });
     }
     if (!wanted.length && !this.things) return false;
     this.things ??= new ObjectModels(THREE, this.u, this.scene, { budget: objectBudget(this.phone) });
@@ -1990,6 +1993,16 @@ export class ThreeRenderer {
       else if (letGo(a.swing, this.now)) { this.#hands(a, e); this.dirty = true; }       // #2287: a drawn bow or sling is its plain shape again
     }
   }
+  // How much higher a creature is drawn for the deck it stands on (#2423; model packs `deck`), in drawing units: only on a vehicle drawn with its model, so a marker lifts nobody. Who is
+  // aboard is the rules' answer (engine/world.js `aboard`: the whole body on the deck's cells, at its height); while it walks, the cell it is drawn over.
+  #aboard(a, e) {
+    if (!e?.pos || e.melded || e.bond?.thing) return 0;
+    for (const d of this.decks ?? []) {
+      if (!this.things?.has(d.id) || Math.abs((e.pos.z ?? 0) - d.z) > STEP_FREE) continue;
+      if (a.way.length ? d.cells.has(cellCol(this.G.fromWorld(a.x, a.z))) : footprint(e, e.pos, this.G).every((h) => d.cells.has(cellCol(h)))) return d.lift;
+    }
+    return 0;
+  }
   // A rider is drawn on its mount (docs/specs/companions.md, C10): where the mount is drawn, so the pair moves as one with no frame between,
   // and its pawn raised by the height of the mount's (`lift`, a drawing offset like `hop`; it eases, so mounting, a reveal and getting down are not jumps).
   // Only what the view sends is used: a rider shows `riding` only where the mount is sent too, and a mount shows `rider` likewise.
@@ -2001,11 +2014,12 @@ export class ThreeRenderer {
       if (a.boarding && !a.way.length) a.boarding = false;
       let want = 0;
       if (ma && ma !== a) {
-        want = (ma.fig?.seat ?? pawnHeight(this.theme, m, this.G)) * Math.cos(Math.min(1.45, ma.tiltNow ?? 0));       // #2116: on a mount drawn as its shape, the shape's back
+        want = this.#aboard(ma, m) + (ma.fig?.seat ?? pawnHeight(this.theme, m, this.G)) * Math.cos(Math.min(1.45, ma.tiltNow ?? 0));       // #2116: on a mount drawn as its shape, the shape's back
         if (!a.boarding) { a.x = ma.x; a.y = ma.y; a.z = ma.z; a.way.length = 0; a.fall = null; a.land = null; a.yaw = ma.yaw; a.face = ma.face; a.hop = ma.hop; a.walk = ma.walk; }
         ma.carry = true;
       }
       a.rides = !!ma && ma !== a;
+      if (!a.rides) want = this.#aboard(a, e);
       a.lift = a.lift === undefined ? want : a.lift + (want - a.lift) * Math.min(1, dt * 12);
       if (Math.abs(a.lift - want) < 0.004) a.lift = want;
     }

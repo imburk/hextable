@@ -34,6 +34,8 @@ export const MODEL_LIMITS = Object.freeze({
   attackLines: 200,
   // The models one line of `byId` may list.
   listModels: 8,
+  // A model's `deck`: how high, in feet, a creature that rides on the thing is drawn.
+  deckFeet: 10,
   // Hit and release times ("Weapon attacks", point 5): no time in a `times` table is past this many seconds.
   timeSeconds: 10,
 });
@@ -516,7 +518,7 @@ function pictureOf(b) {
 
 export const CLIP_BEATS = Object.freeze(['idle', 'walk', 'run', 'attack', 'cast', 'shoot', 'hit', 'die', 'fall', 'fly', 'dodge', 'stand', 'prone']);
 const MANIFEST_KEYS = new Set(['format', 'v', 'id', 'name', 'version', 'defaults', 'rigs', 'models', 'byId', 'byType', 'byName', 'byObject', 'byObjectName', 'byClass', 'byItem', 'rigHashes', 'attacks', 'phoneItem', 'times']);
-const MODEL_KEYS = new Set(['file', 'scale', 'turn', 'height', 'clips', 'speeds', 'rig', 'sha256', 'attacks', 'actions', 'moves', 'phone', 'stances', 'times', 'inUse']);
+const MODEL_KEYS = new Set(['file', 'scale', 'turn', 'height', 'clips', 'speeds', 'rig', 'sha256', 'attacks', 'actions', 'moves', 'phone', 'stances', 'times', 'inUse', 'deck']);
 const USES = ['one', 'two', 'thrown'];
 // The closest move to play when a figure lacks the one asked for, read across until it has one. Every line ends in the figure's own `attack` clip (the caller's: it is not written here).
 export const ATTACK_MOVES = Object.freeze({
@@ -734,6 +736,7 @@ function checkManifest(m, L, bad) {
     if (hasOwn(e, 'scale') && !isNum(e.scale, 0.5, 1.5)) bad(`${at}: "scale" must be from 0.5 to 1.5.`);
     if (hasOwn(e, 'turn') && !isNum(e.turn, -180, 180)) bad(`${at}: "turn" must be from -180 to 180 degrees.`);
     if (hasOwn(e, 'height') && !isNum(e.height, 0, 30)) bad(`${at}: "height" must be from 0 to 30 feet.`);
+    if (hasOwn(e, 'deck') && !isNum(e.deck, 0, L.deckFeet)) bad(`${at}: "deck" must be from 0 to ${L.deckFeet} feet.`);
     if (hasOwn(e, 'clips')) beats(e.clips, `${at}: clips`, 'clips');
     if (hasOwn(e, 'speeds')) beats(e.speeds, `${at}: speeds`, 'speeds');
     if (hasOwn(e, 'rig') && !(typeof e.rig === 'string' && hasOwn(m.rigs ?? {}, e.rig))) bad(`${at} names a rig ${shown(e.rig)} that the pack's rigs do not list.`);
@@ -931,6 +934,7 @@ const NOT_WEAPON = new Set(['shield', 'torch', 'lamp', 'hooded-lantern']);
  * a phone puts in a hand for any weapon), there when a creature whose hands are told carries a weapon. A model's `stances` goes as it is written, its `except` cut to the weapons above.
  * An item's line has `inUse`, the index of the shape that is in the hand while an attack with it plays, only when the pack names one: an in-use shape is in no sheet without its item.
  * A model's `actions` (action id: clip) is there when the pack says one the viewer is told (`actionTold`, below), and a line of `byId` that lists models gives each creature one of them.
+ * A model's `deck` (feet) goes as it is written, when over 0: the screen draws that much higher whoever stands on the vehicle drawn with the model.
  * A model's `times` (the pack's table with the model's own lines over it) has only the clips its line of the sheet names for an attack (`clips.attack`, `clips.shoot`, `phone.attack`
  * and the moves of its `attacks` and `actions`), and is there only when the pack says a time for one.
  * Deterministic: the same manifest and view give the same bytes (creatures are taken in id order).
@@ -988,7 +992,7 @@ export function sheetOf(manifest, view, typeOf = () => null, { foes = false } = 
         const times = timesTold(own(manifest, 'times'), own(e, 'times'), [clips.attack, clips.shoot, phone, ...Object.values(attacks).flatMap((l) => (typeof l === 'string' ? [l] : Object.values(l))), ...Object.values(actions)]);
         sheet.models.push({ ref: e.sha256, scale: isNum(e.scale, 0.5, 1.5) ? e.scale : 1, turn: isNum(e.turn, -180, 180) ? e.turn : 0, height: isNum(e.height, 0, 30) ? e.height : 0,
           clips, speeds: pairs(dSpeeds, e.speeds), rig,
-          ...(Object.keys(attacks).length ? { attacks } : {}), ...(Object.keys(actions).length ? { actions } : {}), ...(moves !== null ? { moves } : {}), ...(typeof phone === 'string' ? { phone: { attack: phone } } : {}), ...(stances ? { stances } : {}), ...(times ? { times } : {}) });
+          ...(isNum(e.deck, 0, MODEL_LIMITS.deckFeet) && e.deck > 0 ? { deck: e.deck } : {}), ...(Object.keys(attacks).length ? { attacks } : {}), ...(Object.keys(actions).length ? { actions } : {}), ...(moves !== null ? { moves } : {}), ...(typeof phone === 'string' ? { phone: { attack: phone } } : {}), ...(stances ? { stances } : {}), ...(times ? { times } : {}) });
       }
     }
     slot.set(id, at);

@@ -1050,3 +1050,15 @@ test("byId: a list loses a model that fails and the line goes with its last one"
   assert.deepEqual(packReport(flock(), reports([])).manifest.byId, {});
   assert.deepEqual(packReport(flock("owl"), reports(["owl"])).manifest.byId.gargoyle, "owl");
 });
+
+// ---------- the height of a deck (#2423) ----------
+
+test("deck: 0 to 10 feet on a model, told with the model of the thing; none, or 0, makes the sheet as it was", () => {
+  const m = (deck) => ({ format: "hextable-models", v: 1, id: "carts", name: "Carts", version: 1, models: { cart: { file: "cart.glb", ...(deck === undefined ? {} : { deck }) } }, byObject: { cart: "cart" } });
+  for (const d of [0, 0.7, 10]) assert.deepEqual(lintManifest(m(d)).problems, [], String(d));
+  for (const d of [-0.1, 10.5, "1", null, [1]]) assert.match(lintManifest(m(d)).problems.join(), /"deck" must be from 0 to 10 feet/, JSON.stringify(d));
+  const of = (deck) => sheetOf(withHashes(m(deck), () => "c".repeat(64)), view([], [{ id: "o1", def: "cart", at: { q: 0, r: 0 } }]), typeOf);
+  assert.equal(of(0.7).models[0].deck, 0.7);
+  assert.deepEqual(of(0), of(undefined));
+  assert.equal(of(undefined).models[0].deck, undefined);
+});
