@@ -1368,7 +1368,11 @@ export const handlers = {
     const speed = speedOf(s, e), cost = Math.floor(speed / 2 / FT) * FT;
     speed > 0 || fail(`${e.name} has a Speed of 0 and can't mount.`);
     const rank = (x) => Object.keys(SIZES).indexOf(SIZES[x.size] ? x.size : 'medium');
-    rank(m) >= rank(e) + 1 || fail(`${m.name} must be at least one size larger than ${e.name} to carry it.`);
+    if (rank(m) < rank(e) + 1) {
+      // The one refused is named only where its side has someone large enough to name instead: a sheet's "Mount..." takes its reason from the first tried, often a smaller creature. Only creatures the party knows of are counted.
+      const other = Object.values(s.entities).some((x) => x.id !== e.id && x.side === e.side && x.kind !== 'pc' && !x.dead && !x.hidden && !unknown(s, x) && rank(x) >= rank(e) + 1);
+      fail(other ? `${m.name} must be at least one size larger than ${e.name} to carry it.` : `Nothing here is large enough to carry ${e.name}.`);
+    }
     // Riding is plain to see: a pair is known to the party together or not at all (Decision 10). The DM is told why.
     unknown(s, e) === unknown(s, m) || fail(`The party knows of only one of ${e.name} and ${m.name}: reveal or hide both before one rides the other.`);
     const trained = CONTENT.monsters[m.tpl]?.mount === 'trained' && !m.form;

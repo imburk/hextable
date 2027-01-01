@@ -24,7 +24,7 @@ import { SQUARE_COVERS } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
 import { conditionDef, immuneTo } from '../modifiers.js';
 import { able, ARENA_RADIUS, control, controllerOf, current, DICE_KINDS, ent, fail, inFight, living, need, outsideRule, ownerOf, Pause, payAction, pocketOf, RuleError, spot, up } from './shared.js';
-import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, driveObject, fitsOn, joinEncounter, lookAround, objectName, objectOf, leaveApart, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
+import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, driveObject, fitsOn, joinEncounter, lookAround, objectName, objectOf, leaveApart, placeCreature, reveal, revealRegion, setObject, summonCaster, takenWords, unfollow, unhide } from './world.js';
 import { condition, GRANTS, grantOf, heal, letGo, resistFailure, savingThrow } from './rolls.js';
 import { ABILITIES, DAMAGE_TYPES } from '../content/schema.js';
 import { roll } from '../rng.js';
@@ -295,7 +295,7 @@ export const handlers = {
     tpl || fail('Unknown monster.');
     a.name === undefined || a.name === null || typeof a.name === 'string' || fail('A name is words.');
     const named = a.unique ? cleanName(a.name ?? '') : a.name;       // `unique`: the DM typed it (#2138): tidied, and numbered if taken. Without it a name is taken as given (modules, tools)
-    const at = placeCreature(s, { size: tpl.size }, a.at);
+    const at = placeCreature(s, { size: tpl.size, name: tpl.name }, a.at);
     const n = Object.values(s.entities).filter((o) => o.tpl === a.monster && (!block || o.name?.startsWith(`${tpl.name} `))).length + 1;      // a block's variants are counted apart
     const e = putCreature(s, a.monster, tpl, at, { name: named ? (a.unique ? freeName(s, named) : named) : `${tpl.name} ${n}`, type, hidden: !!a.hidden }, ev);
     // On a navigation map it stands at the party's pin, where all of the party there stand at one (#2409); split, or at none, it has none.
@@ -327,7 +327,7 @@ export const handlers = {
     spot(a.to, 'where to place it');
     // On the nearest floor, or exactly where asked if a height is given and there is room there (in the air, say).
     const to = (a.to.z !== undefined && airspace(s.map, a.to) ? { q: a.to.q, r: a.to.r, z: a.to.z } : landing(s.map, a.to, e.pos.z)) || fail("There's nothing there to stand on.");
-    !living(s).some((o) => o.id !== e.id && overlapAt(o, o.pos, e, to, gridOf(s.map))) || fail(`That ${gridOf(s.map).word.one} is occupied.`);
+    !living(s).some((o) => o.id !== e.id && overlapAt(o, o.pos, e, to, gridOf(s.map))) || fail(takenWords(s, e, to, gridOf(s.map)));
     e.pos = to;
     ev.push({ type: 'placed', id: e.id, to });
     lookAround(s, ev, [e]);

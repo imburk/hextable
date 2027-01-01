@@ -17,7 +17,7 @@ import { able, actTime, castAbilOf, control, current, dying, ent, fail, featOf, 
 import { instruction, reactionsOf } from '../reactions.js';
 import { unknown } from '../vision.js';
 import { dawn } from './rests.js';
-import { aimFeature, featureAimAt, poolAim, detecting, finding, findDC, findsFor, magicCheck, magicSensed, fitsOn, nameFor, nearObject, objectName, objectOf, objectShown, seePiles, setObject, unhide, unnamedNow } from './world.js';
+import { aimFeature, featureAimAt, poolAim, detecting, finding, findDC, findsFor, magicCheck, magicSensed, fitsOn, holdsGoods, nameFor, nearObject, objectName, objectOf, objectShown, packagesOn, seePiles, setObject, unhide, unnamedNow } from './world.js';
 import { leftInGear, leftOnSheet, spendOne, stockOf } from './characters.js';
 import { abilityCheck, boundEffect, checkBonus, checkSit, GRANTS, grantOf, deathSavesOver, cure, heal, passive, settle, stabilise, tempHp } from './rolls.js';
 import { checkEnd, confusedOnly, endHold, objectEffects, resolve } from './resolve.js';
@@ -628,6 +628,10 @@ export const handlers = {
     // What a link of the object that names this use went off for the creature (#1585: a pick on a lock with a Poisoned Needle in it): its steps run, from the linked object, on the creature (setObject has told it and moved it).
     for (const w of went) objectEffects(s, w.object, w.trigger.effects, offTargets(s, w.object, w.trigger, e, ev, true), ev);
     if (u.id === 'open') openedWithin(s, o, e, ev);        // a glyph inscribed within it goes off (glyphs.js)
+    // A hero opens a chest (with a hand, or by force) and nothing hands out what is in it: no loot package there is shown. The DM gets a to-do card (todo.js), and no player is sent the note (`partial`).
+    if ((u.id === 'open' || u.id === 'force') && o.def === 'chest' && e.side === 'party' && !packagesOn(s, o.id).some((p) => p.shown !== 'none' && holdsGoods(p))) {
+      ev.push({ type: 'manual', actor: e.id, name, partial: true, text: `${e.name} opened ${inLine}: give what is inside.` });
+    }
   },
 
   // Roll an ability check. { type: 'check', actor, skill | ability, dc? } Only the DM may set a DC,

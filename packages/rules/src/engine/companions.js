@@ -66,7 +66,7 @@ const knownTo = (s, m, o) => !hiddenFrom(o, m) && !(m.side === 'party' && (o.hid
 // this master's, is no creature at all (engine.js does not walk `id`), and any it knows of that is not this master's is
 // "not its companion", so a foe's bond is never told. The DM is told which.
 function companionNamed(s, m, id, ctx) {
-  typeof id === 'string' || fail('Name the companion ({ id }).');
+  typeof id === 'string' || fail('Name the companion.');
   if (!Object.hasOwn(s.entities, id)) {
     const p = m.pocket && typeof m.pocket === 'object' && !Array.isArray(m.pocket) && Object.hasOwn(m.pocket, id) ? m.pocket[id] : null;
     return p ?? fail('No such creature.');
@@ -196,7 +196,7 @@ export const handlers = {
   // count to act beside, and is refused rather than keep a choice the engine would not play.
   companionOrder(s, a, ctx, ev) {
     const m = ent(s, a.actor); control(s, m, ctx);
-    typeof a.id === 'string' || fail('Name the companion ({ id }).');
+    typeof a.id === 'string' || fail('Name the companion.');
     // Only the creatures' own ids: a name such as `constructor` is no creature (and is not looked up on the prototype).
     const e = Object.hasOwn(s.entities, a.id) ? s.entities[a.id] : fail('No such creature.');
     // To a player a creature the party does not know of is no creature at all (as engine.js does for `actor`): `id`
@@ -207,7 +207,7 @@ export const handlers = {
     if (ctx.role !== 'dm' && e.bond?.to !== m.id) fail(`${e.name} is not ${m.name}'s companion.`);
     e.bond || fail(`${e.name} is no one's companion.`);
     e.bond.to === m.id || fail(`${e.name} is not ${m.name}'s companion.`);
-    BOND_SIDES.includes(a.order) || fail(`A companion acts straight after its master or straight before it: { order: 'after' } or { order: 'before' }.`);
+    BOND_SIDES.includes(a.order) || fail(`A companion acts straight after its master or straight before it.`);
     e.bond.turn !== 'own' || fail(`${e.name} rolls its own Initiative, so it has no place beside ${m.name}'s.`);
     const now = e.bond.order ?? 'after', fight = !!s.encounter;
     if (!fight) { e.bond.order = a.order; delete e.bond.orderNext; }
@@ -227,11 +227,11 @@ export const handlers = {
   command(s, a, ctx, ev) {
     const m = ent(s, a.actor); control(s, m, ctx);
     (Array.isArray(a.ids) && a.ids.length > 0 && a.ids.length <= BOND_MAX && a.ids.every((x) => typeof x === 'string') && new Set(a.ids).size === a.ids.length)
-      || fail('Name the creatures to command, each once ({ ids: [...] }).');
+      || fail('Name the creatures to command, each once.');
     const order = a.order;
     // Words: trimmed, then 1 to 80 characters, with no control characters (no newlines): they are stored and shown to the party.
     (order === undefined || order === null || (typeof order === 'string' && order.trim() && order.trim().length <= 80 && !/[\u0000-\u001f\u007f-\u009f]/.test(order.trim())))
-      || fail('An order is words of up to 80 characters on one line ({ order: \'guard the door\' }), or null to clear the one that stands.');
+      || fail('An order is words of up to 80 characters on one line.');
     const list = a.ids.map((id) => {
       // Only the creatures' own ids. To a player a creature the party does not know of is no creature at all (engine.js
       // also checks `ids`), and any it knows of that is not this master's is "not its companion", so a foe's bond is never told.
@@ -301,9 +301,9 @@ export const handlers = {
       // spell (Find Steed, Animate Dead: its 24 hours of control are the engine's effect, not the spell's duration) is not.
       const fx = e.bond.fx ? effectsOf(s).find((x) => x.id === e.bond.fx) ?? null : null, sp = SPELLS[fx?.spell ?? e.bond.source];
       // Each reason it can't be, in its own words.
-      if (!fx && typeof e.bond.source !== 'string') fail(`${e.name} was bonded by the DM, and no spell keeps it, so there is nothing to dismiss. The DM frees it with bond { to: null }.`);
+      if (!fx && typeof e.bond.source !== 'string') fail(`${e.name} was bonded by the DM, and no spell keeps it, so there is nothing to dismiss. The DM can set it free.`);
       if (!fx && sp?.def.duration === 'instant') fail(`${e.name} can't be dismissed: ${sp.name} is instantaneous, so it does not end when ${m.name} wishes.`);
-      fx || fail(`${e.name} can't be dismissed: nothing that lasts keeps it now. The DM frees it with bond { to: null }.`);
+      fx || fail(`${e.name} can't be dismissed: nothing that lasts keeps it now. The DM can set it free.`);
       fx.source === m.id || fail(`${e.name} is kept by ${fx.name}, which is not ${m.name}'s to dismiss.`);
       (fx.conc || (!!sp && sp.def.duration !== 'instant' && !fx.bound)) || fail(`${e.name} can't be dismissed: ${sp?.name ?? fx.name} is instantaneous, so it does not end when ${m.name} wishes.`);
       if (!fx.conc) { const by = incapacitatedBy(m); !by || fail(`${m.name} is ${by}, and a spell is dismissed only by a caster who isn't Incapacitated.`); }
@@ -333,7 +333,7 @@ export const handlers = {
   // in a fight, inside the arena. No sight is needed: the SRD says only "within 30 feet of you".
   recall(s, a, ctx, ev) {
     const m = ent(s, a.actor); control(s, m, ctx);
-    typeof a.id === 'string' || fail('Name the familiar ({ id }).');
+    typeof a.id === 'string' || fail('Name the familiar.');
     const p = m.pocket && typeof m.pocket === 'object' && !Array.isArray(m.pocket) && Object.hasOwn(m.pocket, a.id) ? m.pocket[a.id] : null;
     // Its id is no one else's in the meantime (ids come from `seq`, so it never is; checked all the same).
     if (p && Object.hasOwn(s.entities, a.id)) fail(`${s.entities[a.id].name} already has that id: ${p.name} can't come back. The DM's to sort out.`);
