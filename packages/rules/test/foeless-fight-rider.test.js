@@ -69,6 +69,27 @@ test('a hidden foe outside the order changes nothing players are sent; the DM no
   assert.deepEqual(view(hid, PAT).encounter, view(plain, PAT).encounter);
 });
 
+test('a foe brought in and felled before anything else is checked still makes a won fight', () => {
+  const s = field();
+  call(s);
+  const at = s.entities.wizard.pos;
+  must(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: at.q + 5, r: at.r }, name: 'Late' });
+  const ev = must(s, { type: 'setHp', actor: named(s, 'Late').id, hp: 0 }).events;
+  assert.equal(ev.find((e) => e.type === 'encounterEnd')?.result, 'victory');
+});
+
+test('a Strike first blow that fells the only foe starts a fight that is won, not one left open', () => {
+  const s = field();
+  s.settings.strikeFirst = 'all';
+  const at = s.entities.wizard.pos;
+  must(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: at.q + 3, r: at.r }, name: 'Only' });
+  named(s, 'Only').hp = 1;
+  const ev = must(s, { type: 'cast', actor: 'wizard', spell: 'magic-missile', target: named(s, 'Only').id }).events;
+  assert.equal(named(s, 'Only').dead, true);
+  assert.equal(notes(ev).length, 0);
+  assert.equal(s.encounter, null);
+});
+
 // A hero on a horse; `side`: a horse spawned by the DM is of the foe side, one of the party's own (a steed) of the party's.
 function mounted(side) {
   const s = field();

@@ -61,7 +61,7 @@ export function checkEnd(s, ev) {
   const f = fighters(s);
   // A party lying at 0 Hit Points is down, not beaten: the fight goes on while anyone is still rolling.
   const foes = f.some((e) => e.side === 'foe' && up(e)), party = partyOf(f).some((e) => up(e) || dying(e));
-  if (s.encounter.foeless && f.some((e) => e.side === 'foe')) delete s.encounter.foeless;      // a foe has been in this fight (a dead one keeps its place in the order)
+  if (foes) delete s.encounter.foeless;      // a foe is in this fight, however it came to be one (a side changed); one that joins is marked at once (world.js `joinEncounter`)
   if (foes && party) return;
   // A fight is not won while a foe the party KNOWS of stands in its arena outside the order (#2024, the Cliff Keep rehearsal: skeletons stood by the dead one and the fight closed with rewards). It stays open and the DM
   // alone is asked, once for each set of foes: bring them in (`joinFight` with `foes`), or end the fight (`endEncounter`). A foe the party does not know of (hidden, or in a place not shown) never changes what players
@@ -69,7 +69,7 @@ export function checkEnd(s, ev) {
   const left = !foes && party ? standingOut(s) : [];      // read before the fight (and its arena) is gone
   const seen = left.length ? standingOut(s, true) : [];
   if (seen.length) return holdOpen(s, ev, seen);
-  // A fight that has never had a foe in its order (`foeless`, set at the call: resolve.js `startEncounter`) is not won (#2432): it stays open, and with nobody of the party left to play it, it is merely ended.
+  // A fight the DM called that has never had a foe in its order (`foeless`, set at the call: resolve.js `startEncounter`) is not won (#2432): it stays open, and with nobody of the party left to play it, it is merely ended.
   if (s.encounter.foeless) return party ? holdEmpty(s, ev, left) : endEncounter(s, ev, 'ended');
   endEncounter(s, ev, !foes ? 'victory' : 'defeat');
   if (left.length) {
