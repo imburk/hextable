@@ -172,6 +172,7 @@ export function initDiceIn(ctx) {
   let gone = '';      // a question whose dice are on their way: the answer has arrived and the screen still shows the state before it
   const again = new Set();      // the questions the DM asked to have rolled again
   let sending = false, guard = null, guardTimer = 0;
+  let folded = '';      // #2430: the question whose card the person put down into a line, to look at their sheet, the log or the menu
   // #2244: the DM's Undo, as a player's screen can tell it: often no event comes with it. An earlier question is back (a lower number), or the card's question went unanswered
   // with nothing in the update to say why (an answer, a lapse or a rewind says so). `askedN` is the number of the question on the card, `takenN` of the one that came back.
   let explained = false, askedN = null, takenN = null;
@@ -198,8 +199,9 @@ export function initDiceIn(ctx) {
   const who = (q) => ctx.name?.(q.roller) ?? 'Someone';
   const ownerNow = (q) => { const S = state(); return ownerOf(S, S?.entities?.[q.roller]); };
   function formOf(q, k) {
-    if (!q.desk) return q.dm ? 'handed' : q.sent ? 'sent' : 'pad';
+    if (!q.desk) return q.dm ? 'handed' : q.sent ? 'sent' : folded === k ? 'fold' : 'pad';
     if (q.answer) return 'check';
+    if (folded === k) return 'fold';
     return q.to !== 'dm' && !ctx.solo?.() && ctx.deskForm?.(q, true, opened === k, ownerNow(q), ctx.links?.()) === 'bar' ? 'bar' : 'pad';
   }
 
@@ -220,7 +222,7 @@ export function initDiceIn(ctx) {
     const left = ctx.solo?.() || state()?.settings?.outsideWait === 0 ? null : secondsLeft(frame, question());
     return left === null ? '' : `${clockWords(left)} left`;
   };
-  const head = (q) => `<div class="di-head"><h2 id="di-title">${esc(who(q))}: ${esc(q.label)}</h2><span class="di-time" role="timer">${timeHTML()}</span></div>`;
+  const head = (q) => `<div class="di-head"><h2 id="di-title">${esc(who(q))}: ${esc(q.label)}</h2><span class="di-time" role="timer">${timeHTML()}</span>${form === 'pad' ? '<button type="button" class="di-look" data-do="fold">Look</button>' : ''}</div>`;
   const card = (cls, q, body, foot) => `<div class="di-card ${cls}" role="alertdialog" aria-modal="false" aria-labelledby="di-title" aria-describedby="di-why">${head(q)}<div class="di-body">${body}</div>
     <div class="di-foot"><p class="di-err" role="alert"${error || entry?.error ? '' : ' hidden'}>${esc(entry?.error || error)}</p>${foot}</div></div>`;
   const undoButton = (q) => (q.desk ? `<button type="button" class="di-undo" data-do="undo">${esc(takesBack(state()?.pending, again.has(q.n) && !q.answer))}</button>` : '');
@@ -249,6 +251,7 @@ export function initDiceIn(ctx) {
   function html(q) {
     if (form === 'sent') return bar('Sent. The DM is looking at your dice.');
     if (form === 'handed') return bar(`The DM will decide this roll: ${q.label}.`);
+    if (form === 'fold') return bar(`Your dice are still wanted: ${q.label}.`, '<button type="button" class="di-bar-open" data-do="unfold">Back to the roll</button>');
     if (form === 'bar') return bar(`${who(q)} is rolling ${rollWords(q).replace(/^Roll /, '').replace(/\..*$/, '')}: ${q.label}.`, `${undoButton(q).replace('di-undo', 'di-bar-undo')}<button type="button" class="di-bar-open" data-do="open">Answer for them</button>`);
     if (form === 'check') {
       const faces = dieSlots(q.parts).map((s, i) => `<span class="di-sent"><small>d${s.sides}${s.name ? ` ${esc(s.name)}` : ''}${s.neg ? ' (taken off)' : ''}</small><b>${esc(q.answer.faces[i])}</b></span>`).join('');
@@ -300,26 +303,26 @@ export function initDiceIn(ctx) {
     const k = keyOf(q);
     if (k === gone) return;
     const next = formOf(q, k), full = `${k}|${next}|${JSON.stringify(q.answer ?? null)}`;
-    if (!redraw && full === key) { mark(!q.desk); return; }
+    if (!redraw && full === key) { mark(!q.desk && form !== 'fold'); return; }
     if (full !== key) {
       hold();
       askedN = q.n; key = full; sent = false; error = '';
       armedAt = performance.now() + ARM_MS;
       // The faces typed are kept while the same question is asked; a question asked again (or opened from the bar) starts empty.
-      if (next === 'pad' && (k !== entryKey || form !== 'pad')) entry = createEntry(dieSlots(q.parts));
-      if (next !== 'pad') entry = null;
+      if (next === 'pad' && (k !== entryKey || !entry)) entry = createEntry(dieSlots(q.parts));
+      if (next !== 'pad' && next !== 'fold') entry = null;
       entryKey = k; form = next;
     }
     const was = document.activeElement?.closest?.('#di') ? document.activeElement.dataset : null;
     const scrolled = box.querySelector('.di-body')?.scrollTop ?? 0;
     box.hidden = false;
-    box.className = q.desk ? 'di-desk' : '';
+    box.className = [q.desk ? 'di-desk' : '', form === 'fold' ? 'di-folded' : ''].filter(Boolean).join(' ');
     box.innerHTML = html(q);
     const body = box.querySelector('.di-body'); if (body) body.scrollTop = scrolled;
     if (was) { const sel = ['face', 'slot', 'digit', 'do'].find((a) => was[a] !== undefined); if (sel) box.querySelector(`[data-${sel}="${CSS.escape(was[sel])}"]`)?.focus({ preventScroll: true }); }
-    mark(!q.desk);
+    mark(!q.desk && form !== 'fold');
     barRoom();
-    if (form !== 'bar') ctx.hush?.();
+    if (form !== 'bar' && form !== 'fold') ctx.hush?.();
     const at = q.against ?? q.roller, spot = `${k}|${form}`;
     if (form === 'pad' && spot !== broughtFor) { broughtFor = spot; ctx.bring?.(state()?.entities?.[at]?.pos ? at : q.roller, cardInset()); }
     if (form !== 'pad' && broughtFor) { broughtFor = ''; ctx.bring?.(null); }
@@ -333,6 +336,7 @@ export function initDiceIn(ctx) {
     if (!b || b.disabled || !q) return;
     const d = b.dataset;
     if (d.do === 'undo') { if (q.desk) ctx.undo?.(); return; }      // not armed: it answers nothing
+    if (d.do === 'fold' || d.do === 'unfold') { folded = d.do === 'fold' ? keyOf(q) : ''; draw(true); return; }      // it answers nothing; the clock runs on
     if (d.do === 'open') { opened = keyOf(q); draw(true); return; }
     if (performance.now() < armedAt) return;
     if (entry && !sent) {
@@ -365,11 +369,12 @@ export function initDiceIn(ctx) {
     // (A table's transport may have patched the state in place already, so the question is taken from what the card holds, not from the state.)
     done() { if (!key) return; gone = entryKey; close(); },
     up: () => !box.hidden,
+    folded: () => !box.hidden && form === 'fold',
     // The table refused what was sent (the engine's own words): shown on the card, and the answer can be made again.
     refused(msg) { if (box.hidden || !sent || !(sending || diceRefusal(msg))) return; sent = false; error = msg; draw(true); },
     // The link came back: what was sent may have gone down with it. The same question, if it still waits, can be answered again (a second answer to one that did arrive is refused).
     reconnected() { if (box.hidden || !sent) return; sent = false; error = ''; draw(true); },
     heard(events) { explained = !!events?.some((ev) => ev?.outside || ['diceAnswered', 'diceLapsed', 'rewound'].includes(ev?.type) || (ev?.type === 'diceAsked' && ev.again)); for (const ev of events ?? []) if (ev?.type === 'diceAsked' && ev.again) again.add(ev.n); },
-    fresh() { opened = ''; gone = ''; frame = null; takenN = null; explained = false; again.clear(); close(); unhold(); },
+    fresh() { folded = ''; opened = ''; gone = ''; frame = null; takenN = null; explained = false; again.clear(); close(); unhold(); },
   };
 }

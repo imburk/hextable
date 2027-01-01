@@ -11,6 +11,7 @@ import { actionProfile } from './shared/effects.js';
 import { SPELLS, MONSTERS, CONTENT } from './shared/content/index.js';
 import { CHOICES } from './shared/content/schema.js';
 import { gridOf } from './shared/grid.js';
+import { SIZES } from './shared/content/sizes.js';
 import { esc } from './esc.js';
 
 const human = (s) => String(s ?? '').replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase());
@@ -188,8 +189,10 @@ export function companionRows(S, e, dry, { open = null, mode = null } = {}) {
   }
   return out;
 }
-// Whom a creature might ride: the creatures of its side that are not characters, as the view sent them. Which of them it may is the engine's to say.
-export const mountCandidates = (S, e) => Object.values(S.entities).filter((x) => x.id !== e.id && !x.dead && x.side === e.side && x.kind !== 'pc' && !x.riding && !x.rider && !x.hidden);
+// Whom a creature might ride: the creatures of its side that are not characters and are at least one size larger, as the view sent them. With none there is
+// no "Mount..." row (#2430). Which of them it may is the engine's to say.
+const sizeRank = (x) => Object.keys(SIZES).indexOf(SIZES[x.size] ? x.size : 'medium');
+export const mountCandidates = (S, e) => Object.values(S.entities).filter((x) => x.id !== e.id && !x.dead && x.side === e.side && x.kind !== 'pc' && !x.riding && !x.rider && !x.hidden && sizeRank(x) > sizeRank(e));
 
 // ---------- the pickers (pure HTML) ----------
 const btn = (attrs, label, why, extra = '') => `<button type="button" ${attrs} aria-disabled="${why ? 'true' : 'false'}"${why ? ' class="off"' : ''}>${esc(label)}${extra}${why ? `<small class="ap-why">${esc(why)}</small>` : ''}</button>`;

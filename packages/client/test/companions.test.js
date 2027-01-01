@@ -116,3 +116,14 @@ test('a ridden mount is drawn with its rider in the tracker, with no turn of its
   assert.match(html, /Riding/);
   assert.match(rowHTML(s, rows[i + 1], { dm: true }), /Companion of Ven/);
 });
+
+test('#2430: no "Mount..." row where nothing of the side is larger than the creature', () => {
+  const s = table();
+  ok(apply(s, { type: 'spawn', monster: 'riding-horse', at: { q: s.entities.ven.pos.q, r: s.entities.ven.pos.r + 1 } }, DM));
+  const horse = Object.values(s.entities).find((e) => e.tpl === 'riding-horse').id;
+  ok(apply(s, { type: 'bond', actor: horse, to: 'ven', kind: 'steed' }, DM));
+  const mounts = (id) => C.companionRows(s, s.entities[id], none).move.filter((r) => r.op === 'mount');
+  assert.equal(mounts('ven').length, 1, 'a Medium hero may ride the Large horse');
+  assert.deepEqual(C.mountCandidates(s, s.entities[horse]), []);
+  assert.equal(mounts(horse).length, 0, 'the horse has nobody large enough');
+});

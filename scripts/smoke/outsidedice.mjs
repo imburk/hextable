@@ -139,6 +139,21 @@ async function table(browser, url) {
         if (!(await phone.locator('#di .di-send').isDisabled())) throw new Error('Send is open with no die entered');
       });
 
+      await run.do('#2430: Look folds the question into a line; the sheet opens under it; Back brings the same question', async () => {
+        await sleep(ARMED);
+        await phone.locator('#di [data-do="fold"]').tap();
+        await waitShown(phone, '#di .di-bar');
+        await openMenu(phone, 'sheet');
+        await waitShown(phone, '#sheet');
+        await waitShown(phone, '#di .di-bar');
+        await shot(phone, 'phone-folded');
+        await closeMenu(phone);
+        await phone.locator('#di [data-do="unfold"]').tap();
+        await waitShown(phone, '#di .di-entry');
+        if (!(await phone.evaluate(() => !!window.hextable.state.prompt))) throw new Error('folding answered the question');
+        await cardFits(phone);
+      });
+
       await run.do('a 20 and Send: the damage is asked, its dice doubled, with what the attack did', async () => {
         await sleep(ARMED);
         await phone.locator('#di [data-face="20"]').tap();
