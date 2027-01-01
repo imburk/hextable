@@ -2118,7 +2118,8 @@ function showTurn() {
   document.body.classList.toggle('menu-on', !!S && !!T);
   const c = on ? planNow().chip : null;
   chip.hidden = !c;
-  orderSaid(on ? (!isDM() && T.dmAway && dmAwayWords(S)) || (rawTurnLine()?.text ?? '') : '');       // #2418
+  const gone = on && !isDM() && T.dmAway ? dmAwayWords(S) : '';       // #2418: the wait for a DM who is away is said in the turn line's place
+  if (gone) orderSaid(gone); else orderSaid(on ? rawTurnLine()?.text ?? '' : '');
   if (!c) turnChipSig = '';
   else if (c.text !== turnChipSig || chip.classList.contains('mine') !== c.mine) {
     turnChipSig = c.text; chip.dataset.text = c.text; chip.classList.toggle('mine', c.mine);
