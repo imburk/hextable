@@ -1606,6 +1606,7 @@ test('#2404: the card of an effect from another creature says when it ends and o
   assert.equal(k.end, null, 'the target did not cast it');
   assert.doesNotMatch(k.lines.join(' '), /special|DM ends/);
   assert.ok(k.lines.includes(`Until the start of ${caster.name}'s next turn.`), k.lines.join(' '));
+  assert.equal(k.lines[0], 'Speed 10 ft less.');
   assert.equal(howItEnds(s, e, 'fx:fx1', { mine: false, userId: 'dm-user' }).end, 'fx1', "the caster's player may");
   assert.equal(howItEnds(s, e, 'fx:fx1', { mine: true, dm: true, userId: 'x' }).end, 'fx1', 'the DM may');
   s.effects[0].lasts = 'until the journey ends'; caster.owner = 'ann';

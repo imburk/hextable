@@ -1321,6 +1321,11 @@ function mayEnd(S, e, fx, { mine, dm, userId }) {
   if (fx.lasts === 'until the journey ends' || fx.parts.some((p) => p.meld && !p.ended)) return false;
   return !!src && (userId !== null ? ownerOf(S, src) === userId : mine && src.id === e.id);
 }
+// What it does to `e` where that is a number: its walking Speed, each live part that changes it.
+function speedLines(e, fx) {
+  return fx.parts.filter((p) => p.target === e.id && !p.ended && p.modifier?.on === 'speed' && typeof p.modifier.value === 'number').map(({ modifier: { op, value } }) =>
+    (op === 'add' && value ? `Speed ${Math.abs(value)} ft ${value < 0 ? 'less' : 'more'}.` : op === 'set' ? `Speed ${value} ft.` : op === 'mul' && value === 0.5 ? 'Speed halved.' : op === 'mul' && value === 2 ? 'Speed doubled.' : '')).filter(Boolean);
+}
 // When it ends, in the log's words (#2200 `partsEndWords`) where the spell itself gives no length ('special', 'instant').
 const VAGUE_LASTS = new Set(['special', 'instant', 'until its parts end']);
 function endingLines(S, fx) {
@@ -1334,7 +1339,7 @@ export function howItEnds(S, e, key, { mine = false, dm = false, userId = null }
   if (kind === 'fx') {
     const fx = (S.effects ?? []).find((x) => x.id === id);
     if (!fx) return null;
-    const lines = endingLines(S, fx).filter(Boolean);
+    const lines = [...speedLines(e, fx), ...endingLines(S, fx)].filter(Boolean);
     if (fx.conc) lines.unshift(`${S.entities[fx.source]?.id === e.id ? 'Concentrating' : `${S.entities[fx.source]?.name ?? 'Someone'} is concentrating`} on ${fx.name}.`, CONC);
     // The DM, on a creature the effect changes the rolls of (Heat Metal's Disadvantage, Beacon of Hope) that is not its caster, may end it on that creature alone (#1369): the spell goes on.
     const endOn = dm && fx.source !== e.id && fx.parts.some((p) => p.target === e.id && p.modifier && !p.ended) ? { effect: fx.id, target: e.id, name: e.name } : null;
