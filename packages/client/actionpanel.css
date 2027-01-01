@@ -14,6 +14,7 @@
 .ap-row .ap-roll { color: var(--ink); } .ap-row.armed .ap-roll { color: var(--accent-ink); }
 .ap-roll[data-roll="attack"] { border-radius: 999px; } .ap-roll[data-roll="save"] { border-radius: 2px; } .ap-roll[data-roll="none"] { border-radius: 999px; border-style: dotted; font-weight: 600; }
 .ap-chip { flex: none; font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; color: var(--muted); }
+.ap-row.armed .ap-chip { color: var(--accent-ink); border-color: currentColor; }   /* #2437: grey on the gold row was hard to read */
 .ap-row small.ap-pips { color: var(--ink); } .ap-pips .pips { letter-spacing: 1px; color: var(--accent); }
 .ap-row.info { border: 1px dashed var(--line); border-radius: var(--radius); background: transparent; cursor: default; }
 .ap-speed { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 13px; }

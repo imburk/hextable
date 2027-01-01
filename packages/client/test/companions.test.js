@@ -113,7 +113,7 @@ test('a ridden mount is drawn with its rider in the tracker, with no turn of its
   const i = rows.findIndex((r) => r.e?.id === 'ven');
   assert.equal(rows[i + 1].e.id, horse, 'the steed stands under its rider outside a fight');
   const html = rowHTML(s, rows[i], { dm: true });
-  assert.match(html, /Riding/);
+  assert.match(html, /On Warhorse/);
   assert.match(rowHTML(s, rows[i + 1], { dm: true }), /Companion of Ven/);
 });
 
@@ -140,4 +140,30 @@ test('"Companion of...": a horse is offered as a mount that dies at 0, its owner
   assert.equal(C.ownerWords(s, s.entities[horse.id]), `Companion of ${ven.name} (mount)`);
   const rows = C.companionRows(s, s.entities.ven, none);
   assert.ok(!rows.features.some((r) => r.op === 'dismiss'), 'nothing here can be dismissed');
+});
+
+test('#2437: a controlled mount ridden before the fight is listed under its rider, not offered "Let it act", and the tag does not double', () => {
+  const s = table(), ven = s.entities.ven;
+  s.settings.autoEngage = false;
+  ok(apply(s, { type: 'spawn', monster: 'riding-horse', at: { q: ven.pos.q, r: ven.pos.r + 1 } }, DM));
+  const horse = Object.values(s.entities).find((e) => e.tpl === 'riding-horse');
+  ok(apply(s, { type: 'bond', actor: horse.id, to: 'ven', ...C.companionBond('mount') }, DM));
+  const autoRow = () => C.companionRows(s, s.entities.ven, none).features.find((r) => r.op === 'auto');
+  assert.ok(autoRow(), 'offered while nobody rides it');
+  ok(apply(s, { type: 'mount', actor: 'ven', mount: horse.id }, DM));
+  assert.equal(autoRow(), undefined);
+  assert.ok(!C.pickerHtml(s, s.entities.ven, { op: 'auto', actor: 'ven' }, none).includes(horse.id));
+  ok(apply(s, { type: 'startEncounter', center: ven.pos }, DM));
+  // Put the horse's own place first, above somebody else, as a roll of Initiative can.
+  const order = s.encounter.order, slot = order.splice(order.findIndex((o) => o.id === horse.id), 1)[0];
+  order.unshift(slot); s.encounter.turn = order.findIndex((o) => o.id === 'ven');
+  const before = order.map((o) => o.id), rows = trackerRows(s, { dm: true });
+  const i = rows.findIndex((r) => r.e?.id === 'ven');
+  assert.equal(rows[i + 1].e.id, horse.id);
+  assert.ok(rows[i + 1].carried && rows[i + 1].init === undefined);
+  assert.equal(rows.filter((r) => r.e?.id === horse.id).length, 1);
+  assert.equal(rows.length, before.length);
+  assert.deepEqual(s.encounter.order.map((o) => o.id), before, 'the order of turns is not changed');
+  const tags = rowHTML(s, rows[i], { dm: true });
+  assert.ok(tags.includes('On Riding Horse') && !tags.includes('Riding Riding'));
 });

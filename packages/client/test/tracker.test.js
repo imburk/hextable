@@ -138,7 +138,7 @@ test('a ridden pair in a fight: the mount stands after its rider, says whom it c
   ok(apply(s, { type: 'startEncounter', center: f, radius: 40 }, DM));
   const S = view(s, DM), rows = trackerRows(S, { dm: true }).filter((r) => r.e), at = rows.findIndex((r) => r.e.id === 'fighter');
   assert.equal(rows[at + 1].e.id, horse);
-  assert.match(text(rowHTML(S, rows[at], { dm: true })), /Riding Warhorse/);
+  assert.match(text(rowHTML(S, rows[at], { dm: true })), /On Warhorse/);
   assert.match(text(rowHTML(S, rows[at + 1], { dm: true })), /Carrying Brenna/);
   // a foe pair: seen together the rows say so; with the rider hidden the mount's row does not say it carries one, and with the mount hidden the rider's does not say it rides
   const show = (edit) => { const c = structuredClone(s); edit(c); return view(c, PAT); };
