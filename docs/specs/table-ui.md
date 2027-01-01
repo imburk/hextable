@@ -2454,3 +2454,11 @@ Revivify, Raise Dead, Resurrection and True Resurrection are aimed at the dead (
 
 - The DM's review of an arriving character whose name a hero here has offers another, filled in ("Brenna 2"). The DM may change it, or clear it to keep the same. Once the hero is in, the DM's page sends `setSheet` with the new name: a hero's name is on its sheet.
 - It is a second step: one Undo takes back the name, a second the arrival. The player's outcome card still says the name in the file. Not kept if the DM's page is loaded again between Accept and the hero's arrival.
+
+## The DM away, and a foe run by hand (#2418, play test V170)
+
+A DM whose only screen is a phone. Client and table server; nothing of the rules.
+
+- **The DM away.** When the table's DM has had no connection for 5 s the server says so to the players in the `link` channel (`packages/server/README.md`, Connection quality). The foot of a player's menu reads "The DM is away", and where the turn waits for the DM (a turn the DM's screen runs, the pause between turns, a question that is a DM creature's to answer) the note over the die reads "The DM is away. The fight goes on when they are back." (`waiting.js` `dmAwayWords`). Both go back by themselves. The DM is told nothing new about players.
+- **A foe run by hand.** The button of #2249 ("Attack it with Scimitar (Goblin Warrior 5's turn)") is offered on every turn the DM runs, not only a hero's nobody plays: the DM's selection does not move to a foe when its turn begins, so a tap on a hero only selected the hero and spoke of moving it. The button stands wherever a creature of the other side is selected, which may be from the start of the turn. While a turn the DM runs is on, selecting a creature other than the one up no longer says "Tap a hex to move".
+

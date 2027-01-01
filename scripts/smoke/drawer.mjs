@@ -103,7 +103,7 @@ async function drawerPass(browser, url, label, opts) {
           const from = await posOf();
           await page.evaluate(() => { document.getElementById('toast').hidden = true; });
           await tapAt(page, touch, spot.x, spot.y);
-          await wait(page, () => /is selected|Selected/.test(document.getElementById('toast').textContent) && !document.getElementById('toast').hidden, null, 6000)
+          await wait(page, () => window.hextable.drawer.isOpen || (/is selected|Selected/.test(document.getElementById('toast').textContent) && !document.getElementById('toast').hidden), null, 6000)       // the second such tap opens his sheet
             .catch(async () => { throw new Error(`a tap on the head of the selected hero at yaw ${yaw} (${JSON.stringify(spot)}) was not told as a tap on him`); });
           await sleep(300);
           const to = await posOf();

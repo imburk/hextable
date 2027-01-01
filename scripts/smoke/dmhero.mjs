@@ -256,6 +256,35 @@ async function table(browser, url, label, dmOpts, plOpts) {
         const got = attacks();
         if (got.length !== 1 || got[0].actor !== me || got[0].target !== foe) throw new Error(`sent ${JSON.stringify(got)}`);
       });
+
+      // #2418: a foe the DM runs by hand (auto-play off), with a hero still selected: a tap on a hero offers the foe's attack, and nothing says a tap would move anyone else.
+      await run.do('#2418: a foe run by hand, a hero tapped: "Attack it with ..." names the foe\'s turn and makes that attack', async () => {
+        await closeMenu(dm);
+        await dm.evaluate(() => window.hextable.act({ type: 'endEncounter' }));
+        await wait(dm, () => !window.hextable.state.encounter);
+        await dm.evaluate(() => { document.querySelector('#host-card [data-hc="close"]')?.click(); const c = document.getElementById('dm-auto'); c.checked = false; c.dispatchEvent(new Event('change')); });
+        const me = await state(dm, (S) => Object.values(S.entities).find((e) => e.name === 'Blade').id);
+        const by = await spotsFor(dm, 'goblin-warrior', { near: me, min: 1, radius: 1 });
+        await dm.evaluate((at) => window.hextable.act({ type: 'spawn', monster: 'goblin-warrior', at, name: 'Hand' }), by.spots[0]);
+        await wait(dm, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Hand'));
+        const foe = await state(dm, (S) => Object.values(S.entities).find((e) => e.name === 'Hand').id);
+        await dm.evaluate((i) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[i].pos, radius: 14 }), me);
+        await wait(dm, () => !!window.hextable.state.encounter);
+        await passTo(dm, foe, { also: [pl] });
+        await calm(dm); await closeMenu(dm);
+        await dm.evaluate((i) => window.hextable.select(i), hero);
+        await dm.waitForFunction(() => !window.hextable.timeline.busy());
+        const n = sent.length;
+        await dm.evaluate((h) => window.hextable.R.onTap({ hex: window.hextable.state.entities[h].pos, id: h, along: [h] }), me);
+        await wait(dm, () => { const b = document.getElementById('hint-tap'); return !!b.getClientRects().length && !b.disabled && b.textContent === "Attack it with Scimitar (Hand's turn)" && document.getElementById('hint-text').textContent === "Hand's turn. Blade is selected."; });
+        if (await dm.evaluate(() => { const t = document.getElementById('toast'); return !t.hidden && /to move/.test(t.textContent); })) throw new Error('the toast speaks of moving');
+        await shot(dm, `dmhero-${tag}-foe-offer`);
+        await sleep(600);
+        await press(dm, touch, '#hint-tap');
+        await sleep(1200);
+        const got = sent.slice(n).filter((a) => a.type === 'attack' || a.type === 'act');
+        if (got.length !== 1 || got[0].actor !== foe || got[0].target !== me || sent.slice(n).some((a) => a.type === 'move')) throw new Error(`sent ${JSON.stringify(sent.slice(n))}`);
+      });
     } finally { await dmCtx.close(); await plCtx.close(); }
   });
 }
