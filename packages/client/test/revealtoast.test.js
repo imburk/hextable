@@ -74,10 +74,10 @@ test("a fall stays as the last line of a player who does not own the faller, and
   assert.equal(lastLineOwns(atk, mine), mine);
 });
 
-test('the line at ground the DM has not shown says to ask the DM', () => {
-  assert.equal(askTheDm('The DM has not shown that yet.'), 'The DM has not shown that yet; ask the DM.');
+test('the line at ground not seen yet says to step closer first, then to ask the DM (#2402)', () => {
+  assert.equal(askTheDm('Not seen yet.'), 'Not seen yet. Try a step closer, or ask the DM.');
   assert.equal(askTheDm(''), '');
-  assert.ok(!/nothing|rock|room|wall|empty/i.test(askTheDm('The DM has not shown that yet.')), 'still says nothing of what lies there');
+  assert.ok(!/nothing|rock|room|wall|empty/i.test(askTheDm('Not seen yet.')), 'still says nothing of what lies there');
 });
 
 test('app.js plays them: the notice toast, the fall as everyone\'s last line, the ask on a tap past the edge', () => {

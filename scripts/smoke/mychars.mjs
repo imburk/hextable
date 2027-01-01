@@ -468,7 +468,7 @@ async function scoresPass(browser, url, label, opts, grid) {
         for (const [i, a] of ABIL.entries()) await page.selectOption(`#qb-place-${a}`, String(i));
         const placed = await page.$$eval('[id^="qb-place-"]', (s) => s.map((x) => x.options.length).join());
         if (placed !== '2,2,2,2,2,2') throw new Error(`a rolled score is offered twice: ${placed}`);
-        if (!/What the DM sees: Rolled on the player's device on \d+ \w+ 2026, under the rule "Every score may be rolled again, once\. The higher of the two stands\." \(set on that device\)/.test(await txt('#qb-dm-line'))) throw new Error(await txt('#qb-dm-line'));
+        if (!/What the DM sees: Rolled on the player's device on \d+ \w+ \d{4}, under the rule "Every score may be rolled again, once\. The higher of the two stands\." \(set on that device\)/.test(await txt('#qb-dm-line'))) throw new Error(await txt('#qb-dm-line'));
         if (!/Not witnessed: the table did not roll these/.test(await txt('#qb-dm-line'))) throw new Error('"not witnessed" is not said');
         const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('hextable.scoreroll'))); if (!kept || kept.rolls.length !== 6 || !kept.rolls[0].again) throw new Error('the unsaved roll is not kept on the device');
         await clean('roll, after'); await saveable(); await shot('4-roll', '#qb-scores');
@@ -525,7 +525,7 @@ async function scoresPass(browser, url, label, opts, grid) {
         await wait(page, () => !document.getElementById('qb-levelup')?.disabled);
         await tap('#qb-levelup'); await waitShown(page, '#qb'); await openSec(page, 'scores');
         const line = await txt('#qb-sc-line');
-        if (!/^Rolled on a device, \d+ \w+ 2026\. A level-up does not change them/.test(line)) throw new Error(`line: ${line}`);
+        if (!/^Rolled on a device, \d+ \w+ \d{4}\. A level-up does not change them/.test(line)) throw new Error(`line: ${line}`);
         if (await page.$('.sc-method') || await page.$('#qb-roll') || await page.$('[id^="qb-reroll-"]')) throw new Error('a level-up offers to change the scores');
         await clean('level-up'); await shot('7-levelup', '#qb-scores');
         await page.click('#qb-cancel');

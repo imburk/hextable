@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
 import { startEffect } from "../src/durations.js";
+import { gridOf } from "../src/grid.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { knownOf, showPlace, showRoute } from "../src/known.js";
 import { modifiers } from "../src/modifiers.js";
@@ -232,4 +233,28 @@ test("a journey on a route the atlas leaves out, its far pin not known, is not i
   ok({ type: "leave" }); assert.equal(showRoute(s, { route: "trek" }), null); ok({ type: "journey", route: "trek" });
   let v = view(s, PAT); assert.deepEqual([v.journey, v.atlas.routes, v.scene.title], [undefined, [], "On the road"]); assert.ok(!json(v).includes("CANARY"));
   assert.equal(showPlace(s, { node: "continent", pin: "p-far" }), null); v = view(s, PAT); assert.equal(v.journey.route, v.atlas.routes[0].id);
+});
+
+test("a pace rests during a fight by the road: its checks are as with no journey, and it is back on the road (#2401)", () => {
+  const { s, ok } = river(), paced = () => s.effects.filter((fx) => fx.journey).map((fx) => [fx.source, fx.name]);
+  const checks = () => ["perception", "survival", "stealth"].map((k) => how(s, "rogue", k)), fight = { type: "journeyFight", stock: "forest-road", foes: [{ monster: "goblin-warrior", count: 1 }] };
+  ok({ type: "journey", route: "hills", pace: "fast" }); const before = paced();
+  assert.equal(before.length, 4); assert.deepEqual(checks(), ["dis", "dis", "dis"]);
+  ok(fight); assert.ok(s.encounter && s.journey.wayside);
+  assert.deepEqual(paced(), []); assert.deepEqual(checks(), ["normal", "normal", "normal"]);
+  ok({ type: "endEncounter" }); assert.deepEqual(paced(), [], "not before they are back on the road");
+  ok({ type: "journeyResume" }); assert.deepEqual(paced(), before); assert.deepEqual(checks(), ["dis", "dis", "dis"]);
+});
+
+test("a journey ended from the site of a fight leaves no pace behind (#2401)", () => {
+  const { s, ok, dm } = river();
+  Object.assign(s.entities.cleric, { slots: { 6: 2 }, slotsMax: { 6: 2 }, spells: ["word-of-recall"] });
+  const recall = { type: "cast", actor: "cleric", spell: "word-of-recall", slot: 6 };
+  ok({ ...recall, designate: true });
+  ok({ type: "journey", route: "road" });
+  ok({ type: "journeyFight", stock: "forest-road", start: false });
+  const others = PARTY.filter((id) => id !== "cleric"), c = s.entities.cleric.pos, G = gridOf(s.map), by = G.range(c, 1).filter((h) => G.dist(h, c) === 1);
+  others.forEach((id, i) => { s.entities[id].pos = { ...by[i], z: c.z }; });      // the spell reaches 5 feet
+  ok({ ...recall, targets: others }, dm);
+  assert.deepEqual([s.journey, s.place], [null, "keep"]); assert.ok(!s.effects.some((fx) => fx.journey));
 });
