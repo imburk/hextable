@@ -28,7 +28,7 @@ test('a tool that asks for a tap puts the atlas away, brings it back, and says w
   const app = src('app.js');
   assert.match(app, /function setMode\(m\) \{ if \(atlasTapMode\(m\)\) atlasPutAway\(\);/);
   assert.match(app, /AT\.sync\(\);\n\s*atlasBack\(\);/);
-  assert.match(app, /if \(!AT\.callFight\(\)\) return setMode\(\{ kind: 'encounter' \}\)/);
+  assert.match(app, /if \(!AT\.callFight\(\)\) setMode\(\{ kind: 'encounter' \}\); else \{ atlasAway = null;/);
 });
 
 test('DM tools forgets its place in the list when it is left', () => {

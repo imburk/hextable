@@ -2727,7 +2727,7 @@ function refresh() {
   if (WT.picking() && isDM()) hint = WT.hint();
   if (OS.picking() && isDM()) hint = OS.hint();
   if (mode.kind === 'spawn') hint = gridWords(spawnHint(MONSTERS[mode.monster].name, mode.name, pinWords(S)), gridOf(S.map));       // #1725: the mode stays on after a tap
-  if (mode.kind === 'place') hint = gridWords(placeFloorWords(`${name(selId)}${pinWords(S, selId)}`, placeFloorNow()), gridOf(S.map));       // #2084 (#2029 item 3): the floor the tap puts them on, and the arrows that change it
+  if (mode.kind === 'place') hint = gridWords(placeFloorWords(name(selId), placeFloorNow()), gridOf(S.map)).replace(`place ${name(selId)}`, (m) => `${m}${pinWords(S, selId)}`);      // #2413: on a navigation map, its pin       // #2084 (#2029 item 3): the floor the tap puts them on, and the arrows that change it
   if (mode.kind === 'encounter') hint = gridWords('Tap the hex where the fight breaks out', gridOf(S.map));
   if (mode.kind === 'follow') hint = `Tap the party member ${name(selId)} should follow`;
   if (mode.kind === 'party') {       // #1761: the party's walk (no reach is shaded: outside a fight the whole map is in reach, and the wash only dulled it); the engine answers each tap
@@ -4233,7 +4233,7 @@ const ST = initSettings({ prefs, ui: UI, themeId: () => themeId, setTheme, look:
 // Where the drawer covers the map, a DM tool that asks for a tap on the map closes it first.
 const closeDM = () => { D.close(); };
 $('dm-edit').addEventListener('click', () => { closeDM(); atlasPutAway(); });
-$('dm-start').onclick = () => { closeDM(); if (!AT.callFight()) return setMode({ kind: 'encounter' }); atlasAway = null; if (mode !== MOVE) setMode(MOVE); };   // no battle map: the "Fight here" chooser (#2405)
+$('dm-start').onclick = () => { closeDM(); if (!AT.callFight()) setMode({ kind: 'encounter' }); else { atlasAway = null; if (mode !== MOVE) setMode(MOVE); } };   // no battle map: the "Fight here" chooser (#2405)
 // #2198: ending a fight with a foe still up, and a Long Rest (which closes an open Short Rest), ask with a second tap. A tap that only skips the beats asks nothing and changes nothing.
 $('dm-end').onclick = () => { if (skipping()) return; const go = () => act({ type: 'endEncounter' }); if (!foeStillUp(S)) { disarm($('dm-end')); return go(); } twoTap($('dm-end'), 'Tap again: end it, foes still up', '', go); };
 $('dm-place').onclick = () => { if (!selId) return toast('Select a creature first.'); closeDM(); armPlace(); };
