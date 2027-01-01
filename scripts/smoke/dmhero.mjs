@@ -256,6 +256,62 @@ async function table(browser, url, label, dmOpts, plOpts) {
         const got = attacks();
         if (got.length !== 1 || got[0].actor !== me || got[0].target !== foe) throw new Error(`sent ${JSON.stringify(got)}`);
       });
+
+      // #2418: in a fight the whole figure of the hero whose turn it is is the hero, its head over the floor behind it too: a tap there walked her off, and a step costs movement. (Out of a fight #1913 stands: scripts/smoke/drawer.mjs.)
+      await run.do('#2418: on a hero\'s turn a tap on its head, over the floor of the space behind it, never walks it, at four turns of the view', async () => {
+        const me = await state(dm, (S) => Object.values(S.entities).find((e) => e.name === 'Blade').id);       // nobody plays it, so a tap by the DM would walk it unasked
+        await passTo(dm, me, { also: [pl] });
+        await calm(dm); await closeMenu(dm);
+        let tried = 0;
+        for (const yaw of [0.5, 1.0, 2.1, 3.6]) {
+          await dm.evaluate(([i, y]) => { const h = window.hextable; h.select(i); const c = (h.R.inner ?? h.R).cam; c.yaw = y; c.dist = 22; c.goal = null; c.distGoal = null; h.R.focus(i, true); }, [me, yaw]);
+          await sleep(700);
+          const spot = await dm.evaluate((i) => {
+            const h = window.hextable, R = h.R, e = h.state.entities[i], b = R.bodyOf(i); if (!b) return null;
+            for (const t of [0.9, 0.8, 0.7]) {
+              const x = b.x + t * (b.head.x - b.x), y = b.y + t * (b.head.y - b.y), hit = R.hitAt(x, y, 'touch');
+              if (hit?.id === i && hit.ground && (hit.ground.q !== e.pos.q || hit.ground.r !== e.pos.r) && document.elementFromPoint(x, y)?.tagName === 'CANVAS') return { x, y, ground: hit.ground };
+            }
+            return null;
+          }, me);
+          if (!spot) continue;
+          const at = await state(dm, (S, i) => JSON.stringify(S.entities[i].pos), me), n = sent.length;
+          if (touch) await dm.touchscreen.tap(spot.x, spot.y); else await dm.mouse.click(spot.x, spot.y);
+          await sleep(900);
+          if (sent.slice(n).some((a) => a.type === 'move') || await state(dm, (S, i) => JSON.stringify(S.entities[i].pos), me) !== at) throw new Error(`a tap on its head at yaw ${yaw} walked it: ${JSON.stringify(spot)}`);
+          tried++; await closeMenu(dm); await calm(dm);
+        }
+        if (!tried) throw new Error('no turn of the view drew its head over another space: the check is too weak');
+      });
+
+      // #2418: a foe the DM runs by hand (auto-play off), with a hero still selected: a tap on a hero offers the foe's attack, and nothing says a tap would move anyone else.
+      await run.do('#2418: a foe run by hand, a hero tapped: "Attack it with ..." names the foe\'s turn and makes that attack', async () => {
+        await closeMenu(dm);
+        await dm.evaluate(() => window.hextable.act({ type: 'endEncounter' }));
+        await wait(dm, () => !window.hextable.state.encounter);
+        await dm.evaluate(() => { document.querySelector('#host-card [data-hc="close"]')?.click(); const c = document.getElementById('dm-auto'); c.checked = false; c.dispatchEvent(new Event('change')); });
+        const me = await state(dm, (S) => Object.values(S.entities).find((e) => e.name === 'Blade').id);
+        const by = await spotsFor(dm, 'goblin-warrior', { near: me, min: 1, radius: 1 });
+        await dm.evaluate((at) => window.hextable.act({ type: 'spawn', monster: 'goblin-warrior', at, name: 'Hand' }), by.spots[0]);
+        await wait(dm, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Hand'));
+        const foe = await state(dm, (S) => Object.values(S.entities).find((e) => e.name === 'Hand').id);
+        await dm.evaluate((i) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[i].pos, radius: 14 }), me);
+        await wait(dm, () => !!window.hextable.state.encounter);
+        await passTo(dm, foe, { also: [pl] });
+        await calm(dm); await closeMenu(dm);
+        await dm.evaluate((i) => window.hextable.select(i), hero);
+        await dm.waitForFunction(() => !window.hextable.timeline.busy());
+        const n = sent.length;
+        await dm.evaluate((h) => window.hextable.R.onTap({ hex: window.hextable.state.entities[h].pos, id: h, along: [h] }), me);
+        await wait(dm, () => { const b = document.getElementById('hint-tap'); return !!b.getClientRects().length && !b.disabled && b.textContent === "Attack it with Scimitar (Hand's turn)" && document.getElementById('hint-text').textContent === "Hand's turn. Blade is selected."; });
+        if (await dm.evaluate(() => { const t = document.getElementById('toast'); return !t.hidden && /to move/.test(t.textContent); })) throw new Error('the toast speaks of moving');
+        await shot(dm, `dmhero-${tag}-foe-offer`);
+        await sleep(600);
+        await press(dm, touch, '#hint-tap');
+        await sleep(1200);
+        const got = sent.slice(n).filter((a) => a.type === 'attack' || a.type === 'act');
+        if (got.length !== 1 || got[0].actor !== foe || got[0].target !== me || sent.slice(n).some((a) => a.type === 'move')) throw new Error(`sent ${JSON.stringify(sent.slice(n))}`);
+      });
     } finally { await dmCtx.close(); await plCtx.close(); }
   });
 }

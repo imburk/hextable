@@ -200,7 +200,7 @@ rather than greyed in a fight; the sheet is still shown under the status block (
   are the status block's; the sheet keeps the name as a heading for a screen reader only.
 - **Log and chat.** A Say box (`#say-form`, `handouts.js`) above the private note sends the engine's `say`: a player as a character of their own or "Out of character", the DM "As the DM" or as a
   party member. The clock heads the log (`#log-clock`).
-- **DM tools.** The panel is a list of seven screens (Decision 4d's: Undo and the fight, Creatures, Map, sight and light, Table rules, Party and time, Scenes and handouts, Table file), each row
+- **DM tools.** The panel is a list of seven screens (Decision 4d's: Undo and the pace (starting and ending a fight stand above the list since #2419), Creatures, Map, sight and light, Table rules, Party and time, Scenes and handouts, Table file), each row
   with a line saying what it holds. A row opens its screen as the menu's third level (`table/dm/creatures`): the heading names it, the back arrow and Left return to the list with the focus on
   the row, and each screen keeps its own scroll. `drawer.js` reads the screens from the page (`.sec-index`, `.sec-screen[data-sec]`), so another panel can have them without new code. What waits
   for the DM (players to let in, unsettled rewards, the fallen party's card) stays above the list. The old Fight section is split: starting, ending, auto-play and pace are on Undo and the
@@ -964,7 +964,7 @@ page that has sections**, so the whole menu behaves one way:
 | **Roll dice** | Roll · Last rolls |
 | **Log and chat** | Handouts (when there are any) · Log · Talk (say, a note to the DM) |
 | **Setup** | the seven of round 4, below |
-| **DM tools** | Undo and the fight · Creatures · Map, sight and light · Table rules (Players see foes' health) · Party and time · Scenes and handouts · Table file |
+| **DM tools** | Undo and the pace · Creatures · Map, sight and light · Table rules (Players see foes' health) · Party and time · Scenes and handouts · Table file |
 | **Turns** | none: one list |
 
 Round 2's eleven groups on the character's page become six sections: two groups that a

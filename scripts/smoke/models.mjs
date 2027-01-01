@@ -543,6 +543,62 @@ async function hands(browser, url, label, opts) {
     } finally { await ctx.close(); }
   });
 }
+// #2423, a small pack made here: two gargoyles take different models of one list, a named action plays its own move from a real attack and a real breath, and whoever stands on a
+// cart is drawn at its deck's height.
+const ACTS_PACK = {
+  format: 'hextable-models', v: 1, id: 'smoke-acts', name: 'Smoke actions pack', version: 1, defaults: { clips: CLIPS }, rigs: { medium: 'rig-medium.glb' }, times: { Use_Item: { hit: 0.5 } },
+  models: { garg: { file: 'garg.glb', rig: 'medium', actions: { claw: 'Use_Item' } }, owl: { file: 'owl.glb', rig: 'medium', actions: { claw: 'Use_Item' } },
+    drake: { file: 'drake.glb', rig: 'medium', actions: { 'poison-breath': 'Use_Item' } }, cart: { file: 'cart.glb', deck: 2 } },
+  byId: { gargoyle: ['garg', 'owl'], 'adult-green-dragon': 'drake' }, byObject: { cart: 'cart' },
+};
+async function actions(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, knight = shipped('kaykit-adventurers/Knight.glb'), mage = shipped('kaykit-adventurers/Mage.glb');
+    const zip = Buffer.from(await writeModelZip({ manifest: ACTS_PACK, files: { 'garg.glb': knight, 'owl.glb': mage, 'drake.glb': shipped('kaykit-adventurers/Barbarian.glb'), 'cart.glb': new Uint8Array(SHIELD), 'rig-medium.glb': shipped('kaykit-rig-medium/Rig_Medium.glb') } })).toString('base64');
+    const ctx = await browser.newContext(opts, { pace: 'flow' });
+    await ctx.addInitScript(HELP);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const clipOf = (id) => page.evaluate((x) => window.__R().actors.get(x)?.pup?.cur?.getClip().name, id);
+      let ids;
+      await run.do('two gargoyles take different models of the list; the hero on the cart is drawn at its deck', async () => {
+        await open(page, url); await playSolo(page); await pin(page);
+        await page.evaluate(() => { const h = window.hextable; h.dice.show = 'off'; for (const [key, value] of [['autoEngage', false], ['diceThrow', 'auto'], ['strikeFirst', 'all']]) h.act({ type: 'setting', key, value }); });
+        const rep = await page.evaluate(async (b64) => window.hextable.models.load(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))), zip);
+        if (!rep.ok || rep.leftOut.length) throw new Error(`not loaded whole: ${JSON.stringify(rep)}`);
+        // The cart first: a phone draws a thing only with what the creatures' models leave of its share, and a thing drawn as its marker lifts nobody.
+        const before = await page.evaluate(() => window.__R().actors.get('fighter').lift ?? 0);
+        await page.evaluate(() => { const h = window.hextable, map = h.state.map; h.act({ type: 'mapEdit', ops: [{ op: 'object', object: { id: 'sm-cart', def: 'cart', state: 'standing', level: map.levels[0].id, at: { q: h.state.entities.fighter.pos.q, r: h.state.entities.fighter.pos.r } } }] }); });
+        const put = await page.evaluate(() => !!window.hextable.state.map.objects.find((o) => o.id === 'sm-cart'));
+        if (!put) throw new Error(`no cart: ${await page.evaluate(() => document.getElementById('toast')?.textContent)}`);
+        await wait(page, () => { const R1 = window.__R(), a = R1.actors.get('fighter'); return Math.abs((a.lift ?? 0) - (2 * Math.sqrt(3)) / 5) < 0.01; }, null, 30000)
+          .catch(async () => { throw new Error(`lift ${await page.evaluate(() => JSON.stringify([window.__R().actors.get('fighter').lift, window.__R().decks?.map((d) => [d.id, d.lift]), window.__R().things?.has('sm-cart'), window.__R().things?.budget, window.hextable.state.entities.fighter.pos]))}, was ${before}`); });
+        ids = [await spawnNear(page, 'gargoyle', { near: 'fighter' }), await spawnNear(page, 'gargoyle', { near: 'fighter' }), await spawnNear(page, 'adult-green-dragon', { near: 'wizard' })];
+        await wait(page, (list) => list.every((id) => window.__R().actors.get(id)?.pup?.id?.startsWith('table:')), ids, 40000);
+        const got = await page.evaluate((list) => list.map((id) => window.__R().actors.get(id).pup.id), ids);
+        if (got[0] === got[1]) throw new Error(`both gargoyles are ${got[0]}`);
+        await page.evaluate((id) => { const R1 = window.__R(); R1.focus(id, true); R1.zoom(0.7); }, ids[0]);
+        await calm(page); await sleep(800);
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/models-actions-${touch ? 'phone' : 'desktop'}.png` });
+      });
+      await run.do('a gargoyle\'s Claw plays its own move, and the dragon\'s breath plays its own; a phone plays the one attack', async () => {
+        const want = touch ? 'Throw' : 'Use_Item';
+        for (const [i, action] of [[0, 'claw'], [2, 'poison-breath']]) {
+          await calm(page, 30000);
+          const said = await page.evaluate(({ id, action }) => {
+            const h = window.hextable, who = action === 'claw' ? 'fighter' : 'wizard', cur = h.state.encounter?.order[h.state.encounter.turn]?.id;
+            if (h.state.encounter && cur !== id) h.act({ type: 'endEncounter' });
+            h.act(action === 'claw' ? { type: 'attack', actor: id, target: who, attack: action } : { type: 'act', actor: id, action, hex: { q: h.state.entities[who].pos.q, r: h.state.entities[who].pos.r } });
+            return document.getElementById('toast')?.textContent;
+          }, { id: ids[i], action });
+          await wait(page, ({ id, clip }) => window.__R().actors.get(id)?.pup?.cur?.getClip().name === clip, { id: ids[i], clip: want }, 20000)
+            .catch(async () => { throw new Error(`${action}: ${await clipOf(ids[i])}, not ${want}; ${said}; ${await page.evaluate(() => JSON.stringify(window.hextable.played?.slice(-6).map((p) => p.type ?? p.ev?.type ?? p)))}`); });
+        }
+      });
+    } finally { await ctx.close(); }
+  });
+}
 const closeMenuSafe = async (page) => { try { await closePanels(page); } catch { /* it was shut */ } };
 
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=models.
@@ -557,5 +613,7 @@ export default async function (browser, url) {
   await panel(browser, url, 'the DM\'s model panel, setting and cap at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await hands(browser, url, 'open and closed hands, and held items, at 1280x800', { viewport: { width: 1280, height: 800 } });
   await hands(browser, url, 'open and closed hands, and held items, at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await actions(browser, url, 'named actions, several models and a deck at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await actions(browser, url, 'named actions, several models and a deck at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await off(browser, url, 'models off at 1280x800', { viewport: { width: 1280, height: 800 } });
 }

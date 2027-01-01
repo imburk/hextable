@@ -13,7 +13,7 @@
 //   `on.world(msg)` says what world the game has. Solo keeps the pack in IndexedDB (`hextable-world`) and its pictures with the tab's
 //   files, and puts the pack's map into an action that needs it (`fillMap`), as the table server does.
 //   Online only: `link` (this connection's state: { known, state, label, text, rtt }), `links` (what the table told us of the others':
-//   Map userId -> { state, rtt, at }: for the DM every player's, for a player the DM's), `on.link()` and `on.links()` when either changes.
+//   Map userId -> { state, rtt, at }: for the DM every player's, for a player the DM's), `dmAway` (a player's: the server says the DM has no connection, #2418), `on.link()` and `on.links()` when either changes.
 import { apply } from './shared/engine.js';
 import { newGame } from './shared/scenario.js';
 import { createReceiver } from './shared/patch.js';
@@ -975,7 +975,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   // cfg.heartbeatMs so a silent player can be told from a steady one), which relays it by role: the DM gets every player's.
   let judged = linkStart(), pingN = 0, waitingPong = null, reconnects = [], everOpen = false, lastReport = { at: 0, state: null };
   t.link = { known: false, state: 'good', ...linkExplain(judged, cfg), rtt: null };
-  t.links = new Map();
+  t.links = new Map(); t.dmAway = false;
   t.linkCfg = cfg;                     // the thresholds in force (the DM's view of a quiet player uses cfg.staleMs)
   const sample = (s) => {
     const now = Date.now();
@@ -1064,6 +1064,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
       if (msg.t === 'welcome') {
         welcomed = true; retry = 0; askedAgain = false;
         t.you = { role: msg.role, userId: msg.userId, name: msg.name, code: msg.code, approved: msg.approved, ...(msg.packCount && { packCount: msg.packCount }) };
+        if (msg.role !== 'dm') { t.links.clear(); t.dmAway = false; t.on.links?.(t.links); }       // #2418: what was heard of the DM on the old connection is let go; the table says it again
         const resumed = hello?.t === 'resume';
         hello = { t: 'resume', code: msg.code, token: msg.token };
         keeper.remember({ code: msg.code, token: msg.token, name: msg.name, dm: msg.role === 'dm' });
@@ -1106,7 +1107,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
       else if (msg.t === 'claimed') claimWaiting = false;
       else if (msg.t === 'error' && claimWaiting && /could not be claimed|Too many requests|DM desks/i.test(String(msg.error ?? ''))) { claimWaiting = false; t.on.note?.(deskSays(msg.error)); }
       else if (msg.t === 'pong') gotPong(msg);
-      else if (msg.t === 'link') { if (msg.from !== t.you?.userId) { t.links.set(msg.from, { state: msg.state, rtt: msg.rtt ?? null, at: Date.now() }); t.on.links?.(t.links); report(); } }       // the other side's heartbeat is a clock a hidden tab does not slow: it keeps this side's own report fresh (#2085)
+      else if (msg.t === 'link') { if (msg.from !== t.you?.userId) { if (t.you?.role !== 'dm') { t.links.clear(); t.dmAway = msg.state === 'away'; } t.links.set(msg.from, { state: msg.state, rtt: msg.rtt ?? null, at: Date.now() }); t.on.links?.(t.links); report(); } }       // the other side's heartbeat is a clock a hidden tab does not slow: it keeps this side's own report fresh (#2085)
       else if (msg.t === 'history') t.on.history?.(msg);
       else if (msg.t === 'undoable') { t.undoInfo = { undo: msg.undo, redo: msg.redo, ...(msg.pins && { pins: msg.pins }) }; t.on.undoable?.(t.undoInfo); }
       else if (msg.t === 'lobby') { t.lobby = msg; t.on.lobby?.(msg); }

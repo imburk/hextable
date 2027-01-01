@@ -100,6 +100,9 @@ body[data-token="right"] #chips { left: auto; right: calc(16px + 64px + 8px + va
 #chips .sym, button.undo .sym { width: 24px; height: 24px; display: block; }
 button.undo { flex-direction: row; align-items: center; gap: 10px; } button.undo small { flex: 1; min-width: 0; text-align: left; }
 body.drawer-pretable #chips { visibility: hidden; }
+/* #2419: chat keeps its place whether or not Undo and Redo are shown: it is the button nearest the edge the row hangs from, and a second line wraps upward, away from it. */
+#chips { flex-wrap: wrap-reverse; }
+#chips #chat-open { order: -1; }
 body:not([data-cam="on"]) #cam { display: none; }
 
 /* the menu slides over the map and the map stays put (#749): the insets stay 0; the pieces below still read them (and a later piece that wants room can set them) */
@@ -176,7 +179,7 @@ body.drawer-over #drawer { z-index: 12; } body.drawer-over #drawer-scrim { z-ind
 #ring-note[hidden] { display: none; }
 #ring-note button { flex: none; min-height: 44px; }
 /* no room beside the die before the sheet's column (drawer.js `chips-up`): Say, Undo and Redo stand in one row above it, ending at the column, and never over its filters */
-@media (min-height: 501px) { body.chips-up[data-menu-shape="columns"] #chips#chips { left: auto; right: calc(var(--inset-r, 0px) + 8px); bottom: calc(max(16px, var(--safe-b)) + 84px); max-width: none; flex-direction: row; flex-wrap: nowrap; } }
+@media (min-height: 501px) { body.chips-up[data-menu-shape="columns"] #chips#chips { left: auto; right: calc(var(--inset-r, 0px) + 8px); bottom: calc(max(16px, var(--safe-b)) + 84px); max-width: none; flex-direction: row; flex-wrap: nowrap; } body.chips-up[data-menu-shape="columns"] #chips#chips #chat-open { order: 1; } }
 /* that row is where the last-thing line stands (style.css `#lastline`): the line goes above it (the chips are zoomed under Large and TV text, the line is not: hence --ui) */
 @media (min-height: 501px) { body.chips-up[data-menu-shape="columns"] #lastline { bottom: max(var(--ll-bottom, 96px), calc((max(16px, var(--safe-b)) + 134px) * var(--ui, 1))); } }
 /* the fan of symbols round the die (one-token-menu.md, Decision 4c; a setting, off unless turned on: menu.md): 52 px round buttons on rings; the die is above it and does not move */
@@ -353,7 +356,7 @@ body[data-menu-shape="columns"] .menu-level { padding-bottom: 12px; }
    the chips go to the top right corner */
 @media (max-height: 500px) {
   body[data-token] #btn-menu { width: 56px; height: 56px; top: auto; right: auto; left: calc(4px + var(--safe-l)); bottom: max(8px, var(--safe-b)); transform: none; }
-  body[data-token] #chips { left: auto; right: calc(8px + var(--safe-r) + var(--inset-r, 0px)); bottom: auto; top: max(8px, var(--safe-t)); flex-direction: row-reverse; }       /* beside the sheet's column when it is out on the right (M3) */
+  body[data-token] #chips { left: auto; right: calc(8px + var(--safe-r) + var(--inset-r, 0px)); bottom: auto; top: max(8px, var(--safe-t)); flex-direction: row-reverse; flex-wrap: wrap; }       /* beside the sheet's column when it is out on the right (M3) */
   body[data-menu-shape="columns"][data-drawer="right"] #menu-levels:has(#sheet.pin:not([hidden])) { margin-bottom: 0; }       /* the die is in the bottom left: nothing stands at the foot of a column on the right */
   :root { --dock-h: max(8px, var(--safe-b)); }
   body.editing[data-token] #editor { left: calc(var(--inset-l) + 68px + var(--safe-l)); }       /* the token keeps the bottom-left corner: the bar starts beside it */
@@ -438,3 +441,15 @@ body[data-menu-motion="appear"] .fold-chev { transition: none; }
 #away-close { flex: none; min-height: 44px; min-width: 72px; }
 #away-body { overflow: auto; overscroll-behavior: contain; padding: 0 14px 14px; }
 #away-body table { width: 100%; border-collapse: collapse; text-align: left; }
+
+/* #2419: on a phone the floating buttons are out of the way of an open screen, and come back when it shuts. A page of the menu: all but the die, which stands in the strip under the page and
+   brings the sheet in its place. A character's sheet: the die (it puts the sheet away) and End turn are the sheet's own and stay; chat, Atlas, Undo and Redo go. Questions and dice boxes are
+   elements of their own and stay. */
+@media (max-width: 899px), (max-height: 500px) {
+  body.menu-out :is(#turn-end, #chips, #hp-note) { visibility: hidden; }
+  body.sheet-out:not(.aim-fold) :is(#chat-open, #btn-atlas, #btn-undo, #btn-redo) { visibility: hidden; }
+}
+#dm-fight { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; margin: 0 0 10px; }
+#dm-fight .row button { flex: 1; min-height: 48px; font-weight: 700; }
+#dm-fight .row button[hidden] { display: none; }
+#dm-fight label.check { min-height: 44px; margin: 0; }

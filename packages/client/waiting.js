@@ -7,6 +7,7 @@
 // It reads the state it is given and sends nothing. The engine is not asked for anything: a turn the engine passes over by itself already comes as
 // `awayTurn` and `turnMoved` events, and those are only worded here.
 import { current } from './shared/engine.js';
+import { autoPlays } from './shared/ai.js';
 import { shownName } from './tracker.js';
 
 export const SLOW_MS = 45000;      // a turn this long shows its timer
@@ -101,6 +102,19 @@ export function slowTurnWords(S, ms, mine = () => false, { dm = true } = {}) {
 const dominating = (S) => (S.effects ?? []).some((f) => String(f.spell).startsWith('dominate-') && S.entities[f.source]?.side === 'party');
 const dmRuns = (S, who) => { const e = who.unseen ? null : S.entities[who.id]; return !e || (!e.bond && (e.side === 'party' ? !e.owner : !dominating(S))); };
 
+// #2418: the DM has no connection (the server says so, transport.js `dmAway`) and the turn waits for them: their screen plays the foes, runs an unclaimed hero, a stand-in and a companion that acts by itself, and answers
+// the pause between two turns and their own creatures' questions. A player's words then, else '': their own turn goes on as it did.
+export const DM_AWAY_WORDS = 'The DM is away. The fight goes on when they are back.';
+export function dmAwayWords(S) {
+  const enc = S?.encounter;
+  if (!enc) return '';
+  const held = (e) => !e || dmRuns(S, { id: e.id }) || ((e.kind === 'pc' || (e.bond && e.side === 'party')) && autoPlays(S, e.id));
+  if (enc.between) return DM_AWAY_WORDS;
+  if (S.prompt) return S.prompt.waiting && S.entities[S.prompt.who] && held(S.entities[S.prompt.who]) ? DM_AWAY_WORDS : '';
+  const who = whoseTurn(S);
+  return who && held(who.unseen ? null : S.entities[who.id]) ? DM_AWAY_WORDS : '';
+}
+
 // The clock of a turn: how long this device has seen the same turn go on. A turn joined in the middle counts from the joining (nothing earlier is known).
 export function createTurnClock(now = () => Date.now()) {
   let key = null, since = 0;
@@ -169,7 +183,7 @@ export function awayNote(S, mine = () => false) {
 // ---------- the page ----------
 
 // ctx: { state(), isDM(), mine(e), plays(e), skip(), sheet() (opens the sheet of the creature up: the nudge's tap), note (the element of the health note, #hp-note), now(), said() (the words `noteWords` gives, drawn when nothing else is),
-// mine(e) (the viewer's own creature; the DM has none here), back(id) ("I'm back") }
+// mine(e) (the viewer's own creature; the DM has none here), back(id) ("I'm back"), dmAway() (a player's: the DM has no connection) }
 export function initWaiting(ctx) {
   const now = ctx.now ?? (() => Date.now());
   const clock = createTurnClock(now);
@@ -200,7 +214,8 @@ export function initWaiting(ctx) {
       if (away) {
         awayId = away.id; cls = away.back ? 'imback' : '';
         text = away.back ? `${away.text} \u00b7 I\u2019m back` : away.text; label = away.back ? `${away.text}. I\u2019m back` : text;
-      } else if (slow) {
+      } else if (ctx.dmAway?.() && dmAwayWords(S)) { explaining = false; text = dmAwayWords(S); label = text; }       // #2418
+      else if (slow) {
         text = slow.text; cls = slow.nudge ? 'nudge' : ''; label = slow.text;
         // The first time it shows on this device it says what it is, for as long as it stays up; it is not said again.
         if (!explained) { explaining = true; explained = true; try { ctx.prefs?.set(TIMER_TOLD, true); } catch { /* no storage: said once this visit */ } }

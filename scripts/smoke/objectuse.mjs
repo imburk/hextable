@@ -329,7 +329,7 @@ async function phoneTaps(browser, url, label, opts) {
         const t0 = Date.now(), moved = new Set();
         for (;;) {
           await sleep(900);
-          if (await page.evaluate(() => !document.getElementById('hint-tap').hidden && !document.getElementById('hint').hidden)) break;
+          if (await page.evaluate(() => { const b = document.getElementById('hint-tap'); return !b.hidden && !document.getElementById('hint').hidden && !/'s turn\)$/.test(b.textContent); })) break;       // #2418: on a foe's turn run by hand the same button offers the foe's own attack
           if (Date.now() - t0 > 90000) throw new Error(`no turn offered the strike button: ${JSON.stringify(await page.evaluate(() => { const s = window.hextable.state, x = s.encounter; return { turn: x && [x.round, x.turn, x.order?.[x.turn]], prompt: !!(s.prompt || s.pending), hint: document.getElementById('hint-text').textContent }; }))}`);
           const up = await page.evaluate(async (done) => {
             const { gridOf } = await import('./shared/grid.js'), h = window.hextable, s = h.state, G = gridOf(s.map), x = s.encounter, at = x.order[x.turn], id = at?.id ?? at, e = s.entities[id], foe = Object.values(s.entities).find((f) => f.side === 'foe' && !f.dead && f.pos);

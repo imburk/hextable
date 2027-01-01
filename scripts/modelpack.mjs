@@ -19,7 +19,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
-import { MODEL_LIMITS, lintGlb, lintManifest, moveFor, packHash, packReport, withHashes } from '../packages/rules/src/modelpack.js';
+import { MODEL_LIMITS, actionWarnings, lintGlb, lintManifest, moveFor, packHash, packReport, withHashes } from '../packages/rules/src/modelpack.js';
 import { MODEL_ZIP_LIMITS, readModuleZip, writeModelZip } from '../packages/client/modulezip.js';
 
 const MB = 1024 * 1024, KB = 1024;
@@ -146,6 +146,19 @@ function attackLines(m, reports) {
   return out;
 }
 
+// Named actions (docs/specs/model-packs.md, "Named actions"): for each figure, the moves its `actions` lines ask for that its files lack, and the warnings about an id its creature does not have.
+function actionLines(m, reports) {
+  const out = [], clips = (f) => reports.get(f)?.stats.clipNames ?? [];
+  for (const [id, e] of Object.entries(m.models)) {
+    if (!e.actions) continue;
+    const all = new Set([...clips(e.file), ...(e.rig ? clips(m.rigs[e.rig]) : []), ...(e.moves ? clips(m.rigs[e.moves]) : [])]);
+    const wanted = [...new Set(Object.values(e.actions))], lacking = wanted.filter((w) => !all.has(w)).map((w) => `${w} (${moveFor(w, (c) => all.has(c)) ? `plays ${moveFor(w, (c) => all.has(c))}` : 'its line is passed over'})`);
+    if (lacking.length) out.push(`note: ${id} lacks ${plural(lacking.length, 'action move')}: ${lacking.join(', ')}.`);
+    else if (wanted.length) out.push(`${id}: has every move its actions ask for (${num(wanted.length)}).`);
+  }
+  return [...out, ...actionWarnings(m).map((w) => `warning: ${w}`)];
+}
+
 // Hit and release times ("Weapon attacks", point 5): a clip name in a `times` table that no file of the pack holds (a time nobody will ever use, often a misspelt name).
 function timeLines(m, reports) {
   const held = new Set([...reports.values()].flatMap((r) => r?.stats.clipNames ?? []));
@@ -231,7 +244,7 @@ async function run(cmd, input, opts) {
     for (const x of report.noUse ?? []) say(`  note: ${x.id} loads without its shape in use ${x.shape}: ${x.why[0]}\n`);
     const shapes = report.kept.filter((id) => report.manifest.models[id].inUse !== undefined).length;
     if (shapes) say(`  ${plural(shapes, 'item')} ${shapes === 1 ? 'has' : 'have'} a shape in use.\n`);
-    for (const l of [...attackLines(report.manifest, reports), ...stanceLines(report.manifest, reports), ...timeLines(report.manifest, reports)]) say(`  ${l}\n`);
+    for (const l of [...attackLines(report.manifest, reports), ...actionLines(report.manifest, reports), ...stanceLines(report.manifest, reports), ...timeLines(report.manifest, reports)]) say(`  ${l}\n`);
     const hashes = new Map([...bytesOf].map(([n, b]) => [n, sha256(b)]));
     const edition = packHash(withHashes(report.manifest, (f) => hashes.get(f) ?? null));
     if (edition) say(`  edition: ${edition.slice(0, 12)} (changes when any model or the manifest changes)\n`);

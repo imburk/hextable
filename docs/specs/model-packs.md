@@ -54,7 +54,7 @@ models.json     the manifest, at most 256 KB
   "defaults": { "clips": { "idle": "Idle", "walk": "Walk", "run": "Run", "attack": "Attack", "cast": "Cast", "hit": "Hit", "die": "Die" } },
   "rigs": { "medium": "rig-medium.glb" },
   "models": { "wolf": { "file": "wolf.glb", "scale": 1, "turn": 0, "height": 0 }, "chest": { "file": "chest.glb" } },
-  "byId": { "wolf": "wolf", "dire-wolf": "wolf", "hb-isaac-gloom": "gloom" },
+  "byId": { "wolf": "wolf", "dire-wolf": "wolf", "hb-isaac-gloom": "gloom", "gargoyle": ["gargoyle", "gargoyle-owl"] },
   "byType": { "beast": "wolf" }, "byName": { "Mira Vale": "mira" }, "byObject": { "chest": "chest" } }
 ```
 
@@ -62,6 +62,8 @@ models.json     the manifest, at most 256 KB
   `byName` (one character: the creature's name, compared lower-case, `kind: 'pc'` only; no state change, no new id), `byObject` (a map object's
   `def`, stage M4) and, per model, `scale`, `turn`, `height`. Many ids may name one model (the owner reuses a dragon for several).
 - `byId` takes SRD ids and homebrew ids (`hb-<pack>-<id>`) alike; it is checked as text, never against content (a homebrew id may not be loaded).
+- A line of `byId` may be a **list of 1 to 8 models** (#2423; no other table takes one): each creature takes one by its own id ("Several models for one monster", below).
+- A model's `actions` (#2423): action id to clip name, 200 lines at most ("Named actions", below). A model's `deck` (#2423): feet, 0 to 10, read on a vehicle's model ("The height of a deck", below).
 - `scale` (0.5 to 1.5, default 1) trims the fit of `fit()` in `models.js`; it never changes the footprint, picking or reach. This amends Decision 4's
   "the size wins": the fit still wins, the trim is inside it. `turn` is degrees (-180 to 180) added to the creature's heading, for a model that
   faces the other way. A map object's own `turn` (#2415, `maps-and-objects.md`) is added to it. `height` is feet (0 to 30) it floats above where it stands (the existing `lift` of a rider is another thing).
@@ -245,6 +247,35 @@ gains `items: { key: index }`, made from that player's own view: what the party'
 - **Drawing.** `strikeOf` (modelpack.js): a model with none of the three keys plays `shoot` or `attack` as before. On a PC the weapon's line, else the closest move by `ATTACK_MOVES`, else `attack`. A phone plays `phone.attack` or `attack`,
   near and far, puts `items['*']` in a hand for any weapon, and never asks for a `moves` file. A PC asks for `moves` after the model is drawn; until it has come the closest clip of the model's own plays.
 - **The checker** lists, for each figure, the moves its lines ask for that it lacks and what plays instead, and a `phone.attack` that is not in its main file.
+
+### Named actions (#2423)
+
+- **The line.** `"actions": { "claw": "Claw", "poison-breath": "Breath" }` on a model. The key is the action's id in the stat block. The checker **warns**, and never refuses, where no creature that `byId` gives the model
+  has that id (`actionWarnings`; a model that serves a homebrew creature, or none by `byId`, is not judged), and lists the clips its lines ask for that the figure lacks.
+- **The order** (`strikeOf`): for an attack, the line of `attacks` for the weapon it names, then `actions`, then the `'*'` of `attacks` (for an attack that names no weapon), then as without lines. A clip the figure lacks is
+  replaced by the closest move (`ATTACK_MOVES`); where there is none the line is passed over. A phone plays `phone.attack` or its `attack` clip, as for `attacks`.
+- **Which events carry an action to a player.** Two, and both by its **name**, never its id: `attack` (`actor`, `target`, `name`), one for each attack roll of an action; and `act` (`actor`, `name`, `hexes`, `targets`), for an
+  action whose first step is no attack roll (a breath, a gaze, a Constrict). An event of a creature the party does not know of is not sent at all, so nothing plays; `legendary` names the option and the `attack` or `act` that
+  follows plays it; `std` (Multiattack) plays nothing. No engine or view change was made. The client reads the id from the name on every screen, the DM's too (`actionNamed`: lower case, apostrophes dropped, the rest hyphens),
+  which is every SRD monster action's id (a test holds it). A homebrew action whose id is not its name so written is keyed by its name so written.
+- **A save.** An `act` plays its clip only where the model has its line (before this nothing played for an `act`). With a `hit` time the numbers wait for the blow, and an action with no area then has a beat (`timeline.js`);
+  with none, an action with no area starts its clip and what follows is not delayed.
+- **What a player is told.** The sheet's `actions`: the DM all of them; a player the ids of the SRD monsters' actions and of the party creatures' own. So a line for a homebrew foe's own action is not in a player's sheet, and
+  that player's screen plays the plain attack for it while the DM's plays the line.
+
+### Several models for one monster (#2423)
+
+The model of a list is the one at `n % length`, where `n` is the number the creature's id ends in (`m5`, `m6`, `m7`: creatures made together take the list in turn); an id with no number is summed. It is the same on every
+screen and after a reload, and nothing is added to the state. The sheet names only the model picked, so a player learns neither what else the list holds nor how many (a twin test and a sheet test). A model that fails to load
+leaves its list (`packReport`), which changes which model some creatures take. **A DM picking by hand is not built.** It needs: a field on the creature (which model of its list), an action for the DM to set it and a
+migration-free default of none; the field sent to players with the creature only as the sheet needs it (the server reads the players' view); `sheetOf` reading it before the id; and a control on the creature's card that
+names the list's models, which only a browser that holds the pack (or the DM's `GET` of the list) can draw.
+
+### The height of a deck (#2423)
+
+`"deck": 0.7` on the model of a vehicle (an object that `carries`: a cart, a rowboat): every screen that draws the vehicle **as that model** draws each creature aboard it that many feet higher, a rider on a mount aboard too.
+Aboard is the rules' answer (the whole body on the deck's cells at its height); a creature walking is lifted while the cell it is drawn over is a deck cell. Drawing only. A screen that shows the marker instead (a phone
+whose creatures hold its whole share, or Models off) lifts nobody: its planks are on the floor. The feet are the table's, not multiplied by the model's `scale`.
 
 ### Stances and hands (#2212)
 

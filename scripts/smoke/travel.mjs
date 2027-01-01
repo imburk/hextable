@@ -728,7 +728,10 @@ export async function readyTable(browser, url) {
         await click('#at-card [data-at="ed-map"]'); await cardSays(host, 'Editing The countryside');
         const q = await spot(host, 588, 969); await host.mouse.click(q.x, q.y);
         await host.selectOption('#at-card [data-ed="to"]', '@play'); await click('#at-card [data-at="ed-pin"]');
-        await waitShown(phone, '#btn-atlas', true, 20000); await phone.locator('#btn-atlas').tap(); await waitShown(phone, '#atlas');
+        await waitShown(phone, '#btn-atlas', true, 20000);
+        // #2419: a player who has just joined has the page to choose a hero open, and on a phone no button floats over an open page: Atlas is there once it is shut.
+        if (!(await phone.evaluate(() => window.hextable.drawer.isOpen))) throw new Error('the phone has no page open, so what hid the Atlas button?');
+        await closeMenu(phone); await phone.locator('#btn-atlas').tap(); await waitShown(phone, '#atlas');
         await wait(phone, () => document.getElementById('at-crumbs').textContent.includes('The countryside'));
         const up = phone.locator('#at-crumbs button', { hasText: 'The countryside' }); if (await up.count()) await up.first().tap();
         await wait(phone, () => document.getElementById('at-pic').naturalWidth === 2000 && !document.getElementById('at-pic').hidden, null, 30000);

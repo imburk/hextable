@@ -73,5 +73,9 @@ body.editing #cc, body.editing #cc-chip, body.editing #cc-wait { display: none; 
 .lc-row .lu-why { flex: 1 1 100%; font-size: 12.5px; }
 body.drawer-open .level-card, body.drawer-modal .level-card, body.rp-open .level-card, body.cc-open .level-card, body.editing .level-card, body:has(#host-card:not([hidden])) .level-card, body:has(#qb:not([hidden])) .level-card { display: none; }
 /* The ways out of dying fold under a summary, so the block is short and the XP and loot above it stay in view (#1796). */
-.cc-how summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--muted); }
+/* #2419: it looks like the other rows that open: a box with its chevron, which turns when it is open. */
+.cc-how summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 14px; cursor: pointer; list-style: none; font-weight: 700; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); }
+.cc-how summary::-webkit-details-marker { display: none; }
+.cc-how summary::after { content: '\203a'; color: var(--muted); font-size: 24px; line-height: 1; }
+.cc-how[open] summary::after { transform: rotate(90deg); }
 .cc-how .note { margin: 0 0 6px; }

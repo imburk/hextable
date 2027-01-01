@@ -45,6 +45,6 @@ test('the app asks only for a selected hero in the move mode, and the stray test
   const a = src('app.js');
   assert.match(a, /headOverFloor/);
   assert.match(a, /import \{ nameDoubt, tagDoubt, labelBehind, headOverFloor \} from '\.\/tilepick\.js';/);
-  assert.match(a, /if \(tapped\?\.id === selId && !\(mode\.kind === 'move' && headOverFloor\(hit\.at, R\.bodyOf\(selId\), raw0\.named, selId\)\)\) hit\.ground = null;/);
+  assert.match(a, /if \(tapped\?\.id === selId && !\(mode\.kind === 'move' && !S\.encounter && headOverFloor\(hit\.at, R\.bodyOf\(selId\), raw0\.named, selId\)\)\) hit\.ground = null;/);
   assert.match(a, /const stray = tapped && tapped\.side === 'party' && mode\.kind === 'move' && e && mine\(e\) && hit\.ground && !tapped\.melded && !aloft\(S, tapped\) \? floorOfFriend\(hit\.ground, floorProbe\(e, tapped\)\) : null;/);
 });

@@ -56,10 +56,10 @@ import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction, LAMP_FT } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
 import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords, walkedFoe, asideWatch, opensTurns } from './tracker.js';
-import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn } from './waiting.js';
+import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn, dmAwayWords } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
-import { menuPlan, pickPlan, heroState, livingHeroOf } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
+import { menuPlan, pickPlan, heroState, livingHeroOf, overrideStandIn } from './menuplan.js';       // docs/specs/menu.md: the rows of the menu's list and the turn chip's words
 import { seenState } from './linkquality.js';
 import { copyAnswers, sheetSpells } from './spellpicks.js';          // the sheet's list of spells, and the window a rest opens to change them (#2127)
 import { faceSum } from './shared/rng.js';
@@ -440,7 +440,7 @@ setInterval(runTip, 1000);      // a long beat between two updates is still coun
 const syncPlaying = () => { runTip(); const on = TL.pace === 'wait' && TL.busy(), offered = skipShown(); $('pace-wait').hidden = !offered; document.body.classList.toggle('playing', on); WAIT.playing(offered, hurrying(hurry)); };
 $('pace-wait').onclick = () => skipRun();
 // What is told while something else has the turn (waiting.js): whose turn plays and how to skip it, a long turn's timer, a foe's health word.
-const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), sheet: () => openTurnSheet({ cancel: true }), mine: (e) => !T?.readOnly && mine(e), back: (id) => act({ type: 'stepBack', actor: id }), note: $('hp-note'), said: () => noteSaid(), prefs });
+const WAIT = initWaiting({ state: () => S, isDM: () => isDM(), plays: (e) => plays(e), skip: () => skipRun(), sheet: () => openTurnSheet({ cancel: true }), mine: (e) => !T?.readOnly && mine(e), back: (id) => act({ type: 'stepBack', actor: id }), note: $('hp-note'), said: () => noteSaid(), dmAway: () => !isDM() && !!T?.dmAway, prefs });
 
 let LLS = LL.create(), llShown = '', llTimer = 0, llEntry = null;      // the last-thing line's record (lastline.js; wired below, by the log)
 const isDM = () => T?.you?.role === 'dm';
@@ -615,11 +615,13 @@ function tapFoe(e, tapped, pointer, asked, button = false) {
 // what the hero's own player's tap would do (`tapFoe`), greyed with the reason where it cannot be done. After a first press that asked (a touch screen) the hero is selected and the button still stands.
 let dmStrikeShown = false;
 function dmOffer() {
-  if (!S?.encounter || S.encounter.between || !T || !isDM() || T.solo || T.readOnly || ED.on || mode !== MOVE) return null;
+  if (!S?.encounter || S.encounter.between || !T || !isDM() || T.readOnly || ED.on || mode !== MOVE) return null;
   const e = S.entities[current(S)], f = e && S.entities[moveAsk?.button && selId === e.id ? moveAsk.foe : selId];
-  if (!e || e.kind !== 'pc' || e.side !== 'party' || !e.pos || !up(e) || (playedByOther(e) && playerHere(e.id)) || !f?.pos || !tapsAt(e, f) || !ofThisFight(S, f.id)) return null;
+  // #2249: a hero nobody at the table plays (a solo player's own heroes are tapped as ever); #2418: any other creature the DM runs by hand (a foe with auto-play off).
+  const runs = !!e && (e.kind === 'pc' && e.side === 'party' ? !T.solo && !(playedByOther(e) && playerHere(e.id)) : turnMine(S, turnWho()));
+  if (!runs || !e.pos || !up(e) || !f?.pos || !tapsAt(e, f) || !ofThisFight(S, f.id)) return null;
   const d = gap(S, e.pos, f.pos) * FT, far = `${name(f.id)} is ${d} ft away. Move closer, or pick ${e.actions ? 'an action' : 'a spell'}.`, out = { e, f, attack: '', walk: null, why: '' };
-  if (e.actions) { const x = formAction(e, f); return x ? { ...out, attack: e.actions.find((a) => a.id === x.id)?.name ?? 'Attack' } : { ...out, why: far }; }
+  if (e.actions) { const x = formAction(e, f); return x ? { ...out, attack: e.actions.find((a) => a.id === x.id)?.name ?? 'Attack', why: dry({ type: 'act', actor: e.id, action: x.id, target: f.id }) } : { ...out, why: far }; }
   const pl = tapPlan(S, e, d, f);
   if (pl.cantrip && pl.weapon) return { ...out, attack: pl.cantrip.name, arms: true };
   let a = tapAttack(S, e, d, null, f);
@@ -2116,7 +2118,8 @@ function showTurn() {
   document.body.classList.toggle('menu-on', !!S && !!T);
   const c = on ? planNow().chip : null;
   chip.hidden = !c;
-  orderSaid(on ? rawTurnLine()?.text ?? '' : '');
+  const gone = on && !isDM() && T.dmAway ? dmAwayWords(S) : '';       // #2418: the wait for a DM who is away is said in the turn line's place
+  if (gone) orderSaid(gone); else orderSaid(on ? rawTurnLine()?.text ?? '' : '');
   if (!c) turnChipSig = '';
   else if (c.text !== turnChipSig || chip.classList.contains('mine') !== c.mine) {
     turnChipSig = c.text; chip.dataset.text = c.text; chip.classList.toggle('mine', c.mine);
@@ -2922,14 +2925,14 @@ function renderOverride() {
   const box = $('dm-override'); if (!box) return;
   box.hidden = !isDM() || !S;
   if (box.hidden) return;
-  const who = $('dmo-who'), list = Object.values(S.entities).filter((x) => !x.object).sort((x, y) => (x.side === 'party' ? 0 : 1) - (y.side === 'party' ? 0 : 1));
-  const sig = JSON.stringify([selId, list.map((x) => [x.id, shownName(S, x), x.dead ? 1 : 0])]);
+  const id0 = ovId(), who = $('dmo-who'), list = Object.values(S.entities).filter((x) => !x.object).sort((x, y) => (x.side === 'party' ? 0 : 1) - (y.side === 'party' ? 0 : 1));
+  const sig = JSON.stringify([id0, list.map((x) => [x.id, shownName(S, x), x.dead ? 1 : 0])]);
   if (who.dataset.sig !== sig && document.activeElement !== who) {
     who.dataset.sig = sig;
     who.innerHTML = `<option value="">Creature&hellip;</option>${list.map((x) => `<option value="${esc(x.id)}">${esc(shownName(S, x))}${x.dead ? ' (dead)' : ''}</option>`).join('')}`;
-    who.value = S.entities[selId] && !S.entities[selId].object ? selId : '';
+    who.value = S.entities[id0] && !S.entities[id0].object ? id0 : '';
   }
-  const e = S.entities[selId], hp = typeof e?.maxHp === 'number', enc = S.encounter, cur = enc && !enc.between ? S.entities[current(S)] : null;
+  const e = S.entities[id0], hp = typeof e?.maxHp === 'number', enc = S.encounter, cur = enc && !enc.between ? S.entities[current(S)] : null;
   for (const id of ['dmo-heal', 'dmo-dmg', 'dmo-full']) $(id).disabled = !hp;
   $('dmo-move').disabled = !e;
   $('dmo-cond-set').disabled = !e; $('dmo-cond-clear').disabled = !e || !e.cond?.[$('dmo-cond').value];
@@ -2939,6 +2942,18 @@ function renderOverride() {
   { const r = $('dm-rests'); if (r) r.hidden = !!enc; }       // #2058: no rest in a fight
 }
 const dmoTorch = () => $('dm-override').querySelector('[data-dmo="torch"]');      // no id: menusections.test.js lists the ids that may stand above the list of DM screens
+// #2419: where DM tools opens with a dead creature selected, the override's box shows a living one (`ovStand`, menuplan.js). The selection itself stays
+// (Creatures may be about to remove the body) until a button of the override is pressed.
+let ovStand = null, ovDm = false;
+const ovId = () => (ovStand && ovStand.sel === selId && S?.entities[ovStand.id] && !S.entities[ovStand.id].dead ? ovStand.id : selId);
+function ovOpened(why) {
+  const dm = why !== 'close' && D.tab === 'dm';
+  if (dm && !ovDm) { const id = S && isDM() ? overrideStandIn(S, selId, S.encounter && !S.encounter.between ? current(S) : null) : null; ovStand = id ? { id, sel: selId } : null; }
+  ovDm = dm;
+}
+const ovTake = () => { const id = ovId(); if (id !== selId) { select(id); refresh(); } ovStand = null; };
+// Whatever the block does to a creature is done to the one its box shows.
+$('dm-override').addEventListener('click', (ev) => { if (ev.target.closest('button:not(#dmo-skip, #dmo-undo, #dmo-window)')) ovTake(); }, true);
 const overridePick = () => { const e = S?.entities[selId]; if (!e) toast('Choose a creature first.'); return e; };
 function overrideHp(sign) {
   const e = overridePick(); if (!e) return;
@@ -2948,7 +2963,7 @@ function overrideHp(sign) {
   if (e.dead) return act({ type: 'setHp', actor: e.id, hp: sign > 0 ? Math.min(e.maxHp, n) : 0 });
   act(sign < 0 ? { type: 'harm', actor: e.id, amount: n } : { type: 'mend', actor: e.id, amount: n });
 }
-$('dmo-who').onchange = (ev) => { const id = ev.target.value; if (id) select(id); else deselect(); refresh(); };
+$('dmo-who').onchange = (ev) => { ovStand = null; const id = ev.target.value; if (id) select(id); else deselect(); refresh(); };
 $('dmo-heal').onclick = () => overrideHp(1);
 $('dmo-dmg').onclick = () => overrideHp(-1);
 $('dmo-full').onclick = () => { const e = overridePick(); if (e) act({ type: 'setHp', actor: e.id, hp: e.maxHp }); };
@@ -2962,7 +2977,7 @@ $('dmo-window').onclick = () => act({ type: 'legendary', done: true });
 
 function renderDM() {
   SR.sync(S);
-  $('dm-end').disabled = !S.encounter; $('dm-start').disabled = !!S.encounter;
+  for (const [id, on] of [['dm-start', !S.encounter], ['dm-end', !!S.encounter]]) { $(id).hidden = !on; $(id).disabled = !on; }      // #2419: one button at the top of DM tools
   $('dm-engage').checked = S.settings.autoEngage; $('dm-passive').value = S.settings.passiveFind ?? 'off'; $('dm-engage-range').value = String(S.settings.engageRange ?? 10);
   renderMarch();
   if (isDM()) { ASK.sync(); GIVE.sync(); }
@@ -3562,7 +3577,8 @@ R.onTap = (raw0) => {
   if (raw.none && mode.kind === 'party' && pastTap(S.entities[mode.id], raw0)) return;       // #2090: the Party walk's tap on a place not shown says so too
   if (raw.none) return mode.kind === 'move' && UC.tap(raw0, raw, null) ? undefined : toast(TAP_WORDS.void, true);       // #1820: a tap that met nothing drawn at all (past the edge of the map) is told so; the renderer used to drop it
   // #1792: a tap on the silhouette of a creature under a floor selects it where a tap selects (mode move); in every other mode the hit is the floor hex under the finger, as it was. The silhouette is no `ground` hit: it is the token itself.
-  const ghosted = raw.ghost && mode.kind === 'move' && S.entities[raw.ghost]?.pos ? { id: raw.ghost, hex: S.entities[raw.ghost].pos, along: [raw.ghost], pointer: raw.pointer, at: raw.at } : raw;
+  const under = raw.ghost ?? (S.encounter ? raw.self : undefined);       // #2418: `self`, in a fight the selected creature's figure over ground in front of it
+  const ghosted = under && mode.kind === 'move' && S.entities[under]?.pos ? { id: under, hex: S.entities[under].pos, along: [under], pointer: raw.pointer, at: raw.at } : raw;
   const hit = steady(ghosted), { hex } = hit;
   const asked = moveAsk; moveAsk = null;       // any tap takes the question back, unless it is the second tap on the same hex (below)
   if (strikeAsk) { strikeAsk = null; queueMicrotask(refresh); }       // #2332
@@ -3676,7 +3692,7 @@ R.onTap = (raw0) => {
   // #1724: a tap on the hex beside or behind a party member's token is a tap on that hex (the ray meets the token first): the selected hero goes there. A tap that is on the token itself selects it, and says so.
   // A creature drawn away from its space (merged with stone: the marker is on the wall; or aloft) is only ever tapped on its own marker: its ground hex is not beside it, so it is not a stray tap.
   const floor0 = hit.ground;
-  if (tapped?.id === selId && !(mode.kind === 'move' && headOverFloor(hit.at, R.bodyOf(selId), raw0.named, selId))) hit.ground = null;       // #1741: a tap on the selected hero's own body is a tap on the hero (it selects), never on the hex its body is drawn over; #1913: but its head and shoulders, drawn over the next hex's floor, are that hex's where it is empty and in reach (the stray test below)
+  if (tapped?.id === selId && !(mode.kind === 'move' && !S.encounter && headOverFloor(hit.at, R.bodyOf(selId), raw0.named, selId))) hit.ground = null;       // #1741: a tap on the selected hero's own body is a tap on the hero (it selects), never on the hex its body is drawn over; #1913: but out of a fight its head and shoulders, drawn over the next hex's floor, are that hex's where it is empty and in reach (the stray test below); #2418: in a fight a wrong step costs movement, so there the whole figure is the hero's
   if (tapped?.id === selId && mode.kind === 'move' && marginTap(hit.at, R.bodyOf(selId), { named: raw0.named, id: selId, pointer: hit.pointer })) hit.ground = floor0;       // #2090: nor is a finger beside the figure, in the margin a phone allows it, a tap on the hero: the floor under it is meant
   // #1820 (playtest ben6): the floor is the tap's only where that hex is empty and in reach of a move (tilepick.js `floorOfFriend`); a friend's picture over a hex that is full, or out of reach, is the friend's, and selects.
   const stray = tapped && tapped.side === 'party' && mode.kind === 'move' && e && mine(e) && hit.ground && !tapped.melded && !aloft(S, tapped) ? floorOfFriend(hit.ground, floorProbe(e, tapped)) : null;
@@ -3695,8 +3711,9 @@ R.onTap = (raw0) => {
     select(tapped.id); refresh();
     const on = S.map.levels.length > 1 && tapped.pos ? levelOfPos(S.map, tapped.pos) : null, where = on ? ` On ${on.words}.` : '';       // #1792: on a map of several levels, a creature picked says which it is on
     if (sheet) sheetAsk = { id: tapped.id, at: Date.now() };
+    const notUp = !!S.encounter && isDM() && tapped.id !== current(S) && turnMine(S, turnWho());       // #2418: on a turn the DM runs, nothing tells of moving a creature other than the one up
     if (dmStrikeShown) return void ($('toast').hidden = true);       // #2254: the bar offers the hero's attack on this foe: nothing says "Selected ... Tap a hex to move" of it
-    toast(`${same ? `${name(tapped.id)} is selected.` : `Selected ${name(tapped.id)}.`}${where}${mine(tapped) ? gridWords(' Tap a hex to move.', gridOf(S.map)) : ''}${sheet ? ' Tap again for the sheet.' : ''}`, true, sheet ? 3000 : 1600);       // #1724: a tap that only selects says so
+    toast(`${same ? `${name(tapped.id)} is selected.` : `Selected ${name(tapped.id)}.`}${where}${mine(tapped) && !notUp ? gridWords(' Tap a hex to move.', gridOf(S.map)) : ''}${sheet ? ' Tap again for the sheet.' : ''}`, true, sheet ? 3000 : 1600);       // #1724: a tap that only selects says so
     return;
   }
   const to = stray ?? hex;
@@ -4099,7 +4116,7 @@ addEventListener('keydown', (ev) => { if (ev.key.toLowerCase() === 'm' && docume
 const D = initDrawer({ prefs, state: () => S, isDM, token: () => tokenState(), confirm: () => confirmDie(), selected: () => (S && selId ? S.entities[selId] ?? null : null), charName: () => (S && selId && S.entities[selId] ? shownName(S, S.entities[selId]) : null), pickChar, dieSheet: () => dieSheet(), hasChar: () => turnHomeNow() === 'sheet' || !!dieChar(), myTurn: () => turnHomeNow() === 'sheet', plan: () => planNow(), theirs: (e) => playedByOther(e) || ringQuiet(e),
   passTap: () => !!choicesNow && D.tab === 'sheet' && !(mode.kind === 'spell' && lampStep(SPELLS[mode.id])),       // #2300: the lights gather places by taps, so the tap that closes the sheet only closes it
   tapMap: (x, y, type) => R.tapAt(x, y, type),
-  change: (why) => { if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); showWaiting(); } });
+  change: (why) => { ovOpened(why); if (why === 'open' || why === 'tab') $('adv-chip').hidden = true; if (why === 'close') { sheetBeforeAim = false; menuCloses++; keyboardToMap(); } refresh(); if (!$('about').hidden) renderAbout(); showWaiting(); } });
 const openPanel = (id) => D.open(id);
 // #2293: DM tools opened with something waiting shows the waiting rows, not the place it was left at. Run a frame after the next, so that it comes after the adventure's own
 // scroll to the party's place (adventurepanel.js, on the box appearing). Not when the open asked for something in the page (its focus is there).
@@ -4886,7 +4903,7 @@ function start(transport, map = null) {
     if (S) refresh();
   };
   T.on.link = () => { DOT.render(); if (S) { showOffline(); D.paint(); } POP.ui(); };
-  T.on.links = () => { if (S) { tracker.render(); DOT.render(); } POP.ui(); };
+  T.on.links = () => { if (S) { tracker.render(); DOT.render(); WAIT.refresh(); showTurn(); } POP.ui(); };
   DOT.render();
   T.on.undoable = () => { if (S) { showUndo(); syncCards(); } };
   T.on.history = (msg) => {

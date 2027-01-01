@@ -111,8 +111,65 @@ async function solo(browser, url, label, opts) {
   });
 }
 
+// #2419: the phone's drawers, in a browser of its own: where the fight is started, what floats, where chat stays, Give by name, and a dead selection.
+// Its own context, because the passes above leave a saved solo game with a fight's rewards to settle, and with those waiting DM tools opens at them, not at its top (#2293, app.js showWaiting).
+async function drawers(browser, url) {
+  await scenario('DM on a phone: the drawers (#2419)', async (run) => {
+    const touch = true, ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const page = await ctx.newPage(); run.watch(page);
+      await run.do('phone: Call for initiative heads DM tools; floating buttons leave an open page; chat keeps its place; Give names a hero; no dead creature in the override', async () => {
+        await open(page, url); await playSolo(page); await closeMenu(page);
+        const hidden = (ids) => page.evaluate((l) => l.filter((i) => getComputedStyle(document.getElementById(i)).visibility !== 'hidden' && !document.getElementById(i).hidden), ids);
+        const left = () => page.evaluate(() => Math.round(document.getElementById('chat-open').getBoundingClientRect().left));
+        // Chat stays put while Undo and Redo come and go.
+        await page.evaluate(() => window.hextable.act({ type: 'setHp', actor: 'rogue', hp: 1 }));
+        await waitShown(page, '#btn-undo'); const at = await left();
+        await waitShown(page, '#btn-undo', false, 15000);
+        if ((await left()) !== at) throw new Error(`chat moved from ${at} to ${await left()} when Undo left`);
+        // The sheet: its die stays, the other buttons go, and they come back.
+        await press(page, touch, '#btn-menu'); await waitShown(page, '#drawer'); await menuStill(page);
+        if ((await hidden(['chat-open'])).length) throw new Error('chat floats over the sheet');
+        if (!(await hidden(['btn-menu'])).length) throw new Error('the die left the sheet');
+        await press(page, touch, '#btn-menu'); await waitShown(page, '#drawer', false);
+        if (!(await hidden(['chat-open'])).length) throw new Error('chat did not come back');
+        // A dead creature selected: the override's box shows a living one and the selection stays.
+        const dead = await page.evaluate(() => { const h = window.hextable, f = Object.values(h.state.entities).find((e) => e.side === 'foe'); h.act({ type: 'setHp', actor: f.id, hp: 0 }); h.act({ type: 'setHp', actor: 'rogue', hp: 5 }); return f.id; });
+        await calm(page);
+        await press(page, touch, '#menu-open'); await waitShown(page, '#menu-root'); await menuStill(page);
+        await press(page, touch, '#menu-root [data-go="dm"]'); await waitShown(page, '#dm-override'); await menuStill(page);
+        await page.selectOption('#dmo-who', dead);
+        await closeMenu(page);
+        await press(page, touch, '#menu-open'); await waitShown(page, '#menu-root'); await menuStill(page);
+        await press(page, touch, '#menu-root [data-go="dm"]'); await waitShown(page, '#dm-override'); await menuStill(page);
+        if (await state(page, (S) => S.entities[document.getElementById('dmo-who').value]?.dead)) throw new Error('the override opened on a dead creature');
+        // Starting a fight: on the screen without a swipe, one button, with the monsters' switch.
+        for (const id of ['dm-start', 'dm-auto']) if (!(await box(page, id)).inView) throw new Error(`#${id} needs a swipe`);
+        if (await shown(page, '#dm-end')) throw new Error('End the fight shows with no fight');
+        const up = await hidden(['turn-end', 'chat-open']);
+        if (up.length) throw new Error(`floating over DM tools: ${up}`);
+        if (!(await hidden(['btn-menu'])).length) throw new Error('the die left its strip under the page');
+        // Give names a hero, whoever is selected.
+        await page.evaluate(() => window.hextable.drawer.open('dm/creatures')); await menuStill(page);
+        await page.locator('#dm-sec-creatures .fold-bar', { hasText: 'Give item' }).tap();
+        await page.selectOption('#gv-to', 'hero:cleric');
+        await page.fill('#gv-q', 'Silver bell');
+        await page.locator('#gv-go').tap();
+        await wait(page, () => JSON.stringify(window.hextable.state.entities.cleric).includes('Silver bell'));
+        await closeMenu(page);
+        if (!(await hidden(['chat-open'])).length) throw new Error('chat did not come back after the page');
+        await press(page, touch, '#menu-open'); await waitShown(page, '#menu-root'); await menuStill(page);
+        await press(page, touch, '#menu-root [data-go="dm"]'); await waitShown(page, '#dm-override'); await menuStill(page);
+        await page.evaluate(() => { const h = window.hextable, e = h.state.entities.rogue; document.getElementById('dm-auto').checked = false; h.act({ type: 'setting', key: 'autoEngage', value: false }); h.act({ type: 'startEncounter', center: e.pos, radius: 8 }); });
+        await waitShown(page, '#dm-end'); if (await shown(page, '#dm-start')) throw new Error('Call for initiative still shows in a fight');
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 // Registered in scripts/smoke.mjs after `undobar` (SMOKE_ONLY=undobar runs both), so it runs in that pass's CI job without a new entry in smoke.yml.
 export default async function (browser, url) {
   await solo(browser, url, 'DM override at 1280x800 with a mouse', { viewport: { width: 1280, height: 800 } });
   await solo(browser, url, 'DM override at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await drawers(browser, url);
 }

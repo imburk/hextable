@@ -518,3 +518,12 @@ test('the plain shape serves the other hand, and the swinging one while the shap
   assert.equal(M.handShape('r', 'r', both), 'drawn'); assert.equal(M.handShape('l', 'r', both), 'plain');
   assert.equal(M.handShape('r', null, both), 'plain'); assert.equal(M.handShape('r', 'r', late), 'plain');
 });
+
+test('a model\'s lines for named actions come with the sheet, and go with a later sheet that has none (#2423)', () => {
+  const ref = 'e'.repeat(64), line = { ref, scale: 1, turn: 0, height: 0, clips: {}, speeds: {}, rig: null };
+  const p = M.emptyPack();
+  M.addSheet(p, { models: [{ ...line, actions: { claw: 'Claw' } }], rigs: [] });
+  assert.deepEqual(p.models[ref].actions, { claw: 'Claw' });
+  M.addSheet(p, { models: [line], rigs: [] });
+  assert.equal(p.models[ref].actions, undefined);
+});

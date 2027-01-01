@@ -73,12 +73,12 @@ export function addSheet(pack, sheet) {
     if (seen.has(m.ref)) continue;
     seen.add(m.ref);
     const rig = m.rig === null || m.rig === undefined ? null : sheet.rigs[m.rig], moves = m.moves === null || m.moves === undefined ? null : sheet.rigs[m.moves];
-    const lines = { ...(moves ? { moves } : {}), ...(m.attacks ? { attacks: m.attacks } : {}), ...(m.phone ? { phone: m.phone } : {}), ...(m.stances ? { stances: m.stances } : {}), ...(m.times ? { times: m.times } : {}) };
+    const lines = { ...(moves ? { moves } : {}), ...(m.attacks ? { attacks: m.attacks } : {}), ...(m.actions ? { actions: m.actions } : {}), ...(m.phone ? { phone: m.phone } : {}), ...(m.stances ? { stances: m.stances } : {}), ...(m.times ? { times: m.times } : {}) };
     if (rig) pack.rigs[rig] = rig;
     if (moves) pack.rigs[moves] = moves;
     if (!Object.hasOwn(pack.models, m.ref)) { pack.models[m.ref] = { file: m.ref, ...(rig ? { rig } : {}), clips: m.clips, speeds: m.speeds, scale: m.scale, turn: m.turn, height: m.height, ...lines }; continue; }
     const was = pack.models[m.ref];
-    for (const k of ['moves', 'attacks', 'phone', 'stances', 'times']) delete was[k];
+    for (const k of ['moves', 'attacks', 'actions', 'phone', 'stances', 'times']) delete was[k];
     Object.assign(was, lines);
   }
   return pack;
