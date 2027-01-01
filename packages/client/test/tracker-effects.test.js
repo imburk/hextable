@@ -237,3 +237,14 @@ test('a player\'s tracker sends nothing from a stray Time or Set', () => {
   for (const w of ['fxtime', 'fxtime-set']) tap(list, w, s.effects[0].id, 'fighter');
   assert.deepEqual(sent, []);
 });
+
+test('#2404: a caster does not wear the chip of what his spell does to another', () => {
+  const ray = { id: 'fx9', name: 'Ray of Frost', source: 'wizard', conc: false, parts: [{ target: 'fighter' }] };
+  const S = { effects: [ray, { id: 'fx8', name: 'Web', source: 'wizard', conc: false, parts: [] }] };
+  const names = (id, dm) => effectsOn(S, { id }, dm).map((f) => f.name);
+  assert.deepEqual(names('fighter'), ['Ray of Frost']);
+  assert.deepEqual(names('wizard'), []);
+  assert.deepEqual(names('wizard', true), ['Web'], 'what is on nobody stays in the DM\'s row of its caster');
+  ray.conc = true;
+  assert.deepEqual(names('wizard'), ['Ray of Frost'], 'but what he concentrates on he wears');
+});

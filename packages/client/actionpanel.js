@@ -36,7 +36,7 @@ import { noWallWhy } from './wallpick.js';
 import { featureRows as baseFeatureRows, CHIP } from './features.js';
 import { strikeChoices, slotAim, slotSub, skillBonus, isMonsterCast, monsterCast, castVia, usesLeft, leaveFeat } from './classes.js';
 import { slotChoices } from './upcast.js';
-import { shownName, blockName } from './tracker.js';
+import { shownName, blockName, wears } from './tracker.js';
 import { levelUpChip } from './levelup.js';
 import { classTitle } from './buildsheet.js';
 import { initSpellCards, spellAttrs, spellCardState } from './spellcard.js';
@@ -1372,7 +1372,7 @@ export function statusHtml(S, e, { full = false, formLabel = '', reaction = fals
   const dying = !e.dead && e.hp <= 0 && full && (e.cond?.stable ? 'Stable' : `Dying ${e.death?.s ?? 0}✓ ${e.death?.f ?? 0}✗`);
   const conds = Object.keys(e.cond ?? {}).filter((c) => e.cond[c] && c !== 'stable');
   const plain = (e.dead ? ['Dead'] : []).map((t) => `<span>${esc(t)}</span>`).join('');
-  const lasting = effectsOn(S, e).map((fx) => {
+  const lasting = (S.effects ?? []).filter((fx) => wears(fx, e)).map((fx) => {
     const left = untilText(S, fx), label = `${esc(fx.name)}${fx.conc ? ' (C)' : ''}${left ? ` · ${esc(left.replace(' left', '').replace(/^until /, 'until '))}` : ''}`;
     return pill(`fx:${fx.id}`, label, 'fx');
   }).join('');
