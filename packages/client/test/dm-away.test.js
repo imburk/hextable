@@ -26,6 +26,12 @@ test('the turn waits for the DM on a foe\'s turn, an unclaimed hero\'s, a turn n
   const between = S('mine'); between.encounter.between = true;
   assert.equal(dmAwayWords(between), DM_AWAY_WORDS);
 });
+test('a companion the DM\'s screen plays waits for the DM too, one its player commands does not', () => {
+  const pet = (bond) => { const g = S('pet'); g.entities.mine = { ...g.entities.mine, hp: 9, maxHp: 9 }; g.entities.pet = { id: 'pet', name: 'Owl', side: 'party', kind: 'monster', hp: 1, maxHp: 1, bond: { master: 'mine', ...bond } }; return g; };
+  assert.equal(dmAwayWords(pet({ auto: true })), DM_AWAY_WORDS);
+  assert.equal(dmAwayWords(pet({ orders: 'command' })), DM_AWAY_WORDS);       // no command given: it guards, by the DM's screen
+  assert.equal(dmAwayWords(pet({})), '');
+});
 test('a player\'s own turn, a question of the player\'s own and no fight say nothing', () => {
   assert.equal(dmAwayWords(S('mine')), '');
   assert.equal(dmAwayWords(S('gob', { prompt: { reactor: 'mine' } })), '');       // the player's own card: they answer it

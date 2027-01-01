@@ -102,13 +102,13 @@ export function slowTurnWords(S, ms, mine = () => false, { dm = true } = {}) {
 const dominating = (S) => (S.effects ?? []).some((f) => String(f.spell).startsWith('dominate-') && S.entities[f.source]?.side === 'party');
 const dmRuns = (S, who) => { const e = who.unseen ? null : S.entities[who.id]; return !e || (!e.bond && (e.side === 'party' ? !e.owner : !dominating(S))); };
 
-// #2418: the DM has no connection (the server says so, transport.js `dmAway`) and the turn waits for them: their screen plays the foes, runs an unclaimed hero and a stand-in, and answers
+// #2418: the DM has no connection (the server says so, transport.js `dmAway`) and the turn waits for them: their screen plays the foes, runs an unclaimed hero, a stand-in and a companion that acts by itself, and answers
 // the pause between two turns and their own creatures' questions. A player's words then, else '': their own turn goes on as it did.
 export const DM_AWAY_WORDS = 'The DM is away. The fight goes on when they are back.';
 export function dmAwayWords(S) {
   const enc = S?.encounter;
   if (!enc) return '';
-  const held = (e) => !e || dmRuns(S, { id: e.id }) || (e.kind === 'pc' && autoPlays(S, e.id));
+  const held = (e) => !e || dmRuns(S, { id: e.id }) || ((e.kind === 'pc' || (e.bond && e.side === 'party')) && autoPlays(S, e.id));
   if (enc.between) return DM_AWAY_WORDS;
   if (S.prompt) return S.prompt.waiting && S.entities[S.prompt.who] && held(S.entities[S.prompt.who]) ? DM_AWAY_WORDS : '';
   const who = whoseTurn(S);

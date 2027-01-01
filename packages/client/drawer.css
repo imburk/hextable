@@ -447,7 +447,7 @@ body[data-menu-motion="appear"] .fold-chev { transition: none; }
 @media (max-width: 899px), (max-height: 500px) {
   body.menu-out :is(#btn-menu, #turn-end, #chips, #hp-note) { visibility: hidden; }
   body.menu-out[data-menu-shape="columns"] #menu-levels { margin-bottom: 0; }
-  body.sheet-out :is(#chat-open, #btn-atlas, #btn-undo, #btn-redo) { visibility: hidden; }
+  body.sheet-out:not(.aim-fold) :is(#chat-open, #btn-atlas, #btn-undo, #btn-redo) { visibility: hidden; }
 }
 #dm-fight { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; margin: 0 0 10px; }
 #dm-fight .row button { flex: 1; min-height: 48px; font-weight: 700; }
