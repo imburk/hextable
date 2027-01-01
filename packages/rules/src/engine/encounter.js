@@ -61,6 +61,7 @@ export function checkEnd(s, ev) {
   const f = fighters(s);
   // A party lying at 0 Hit Points is down, not beaten: the fight goes on while anyone is still rolling.
   const foes = f.some((e) => e.side === 'foe' && up(e)), party = partyOf(f).some((e) => up(e) || dying(e));
+  if (s.encounter.foeless && f.some((e) => e.side === 'foe')) delete s.encounter.foeless;      // a foe has been in this fight (a dead one keeps its place in the order)
   if (foes && party) return;
   // A fight is not won while a foe the party KNOWS of stands in its arena outside the order (#2024, the Cliff Keep rehearsal: skeletons stood by the dead one and the fight closed with rewards). It stays open and the DM
   // alone is asked, once for each set of foes: bring them in (`joinFight` with `foes`), or end the fight (`endEncounter`). A foe the party does not know of (hidden, or in a place not shown) never changes what players
@@ -68,6 +69,8 @@ export function checkEnd(s, ev) {
   const left = !foes && party ? standingOut(s) : [];      // read before the fight (and its arena) is gone
   const seen = left.length ? standingOut(s, true) : [];
   if (seen.length) return holdOpen(s, ev, seen);
+  // A fight that has never had a foe in its order (`foeless`, set at the call: resolve.js `startEncounter`) is not won (#2432): it stays open, and with nobody of the party left to play it, it is merely ended.
+  if (s.encounter.foeless) return party ? holdEmpty(s, ev, left) : endEncounter(s, ev, 'ended');
   endEncounter(s, ev, !foes ? 'victory' : 'defeat');
   if (left.length) {
     const rooms = placesOf(s, left.filter((e) => e.hidden || unseenCreature(s.map, e, (c) => aloft(s, c))));
@@ -82,6 +85,13 @@ function holdOpen(s, ev, left) {
   s.encounter.outAsked = key;
   const rooms = placesOf(s, left.filter((e) => e.hidden || unseenCreature(s.map, e, (c) => aloft(s, c))));
   ev.push({ type: 'manual', actor: null, name: 'Foes still stand', partial: true, text: `Foes still stand: ${many ? `${left.length} are` : 'one is'} outside the initiative order, so the fight is not over. ${left.map((e) => e.name).join(', ')}${rooms.length ? ` (not shown to the party: ${rooms.join(', ')})` : ''}. Bring ${many ? 'them' : 'it'} in (the desk's Show it shows ${rooms.length > 1 ? 'their rooms' : rooms.length ? 'the room' : 'them'} and rolls Initiative), or end the fight.` });
+}
+// A fight called with no foe (#2432): the DM alone is told, once. `left` are foes of the arena the party does not know of: they are named, and the arena is not widened, so players are sent the same with or without them.
+function holdEmpty(s, ev, left) {
+  if (s.encounter.foeless === 'told') return;
+  s.encounter.foeless = 'told';
+  const rooms = placesOf(s, left.filter((e) => e.hidden || unseenCreature(s.map, e, (c) => aloft(s, c))));
+  ev.push({ type: 'manual', actor: null, name: 'No foes', partial: true, text: `No foe is in this fight, so it is not won. Bring foes in, or end the fight.${left.length ? ` Outside the initiative order: ${left.map((e) => e.name).join(', ')}${rooms.length ? ` (not shown to the party: ${rooms.join(', ')})` : ''}.` : ''}` });
 }
 // The names of the places (regions) the creatures stand in, once each, for a note to the DM alone (#1719).
 export function placesOf(s, list) {

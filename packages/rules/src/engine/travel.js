@@ -173,7 +173,7 @@ function join(s, place, out, spots, pin) {
 // Where `list` is set down on `map` among `others` (creatures already there), at `entry` (a battle map) or anywhere (a
 // holding map): positions, one for each of `list` in its order, or the refusal. A rider arriving with its mount takes no
 // cell of its own: it is set down on its mount's, still riding (#2231, DEBT T422).
-function spotsFor(map, list, entry, others, at = null) {
+export function spotsFor(map, list, entry, others, at = null) {
   const mountOfIn = (e) => (e.dead ? null : list.find((m) => m.id === e.riding?.on && m.rider === e.id && !m.dead) ?? null);
   const foot = list.filter((e) => !mountOfIn(e));
   const r = landingSpots(map, foot.length, entry, at, new Set(others.filter((e) => !e.dead).map((e) => key(e.pos))));
@@ -283,9 +283,7 @@ function resetPlan(s, id, rec, doc) {
   const order = marchOrder([...g.ids].map((x) => rec.entities[x]), Object.values(rec.entities));
   let came = s.world?.came && own(s.world.came, id) ? s.world.came[id] : null;
   if (!(map.entries ?? []).some((en) => en.id === came)) came = null;     // the entry they came by, or the map's default
-  const r = arrivalSpots(map, order.length, came);
-  r.spots || fail(r.problem);
-  return { map, order, spots: r.spots, name };
+  return { map, order, spots: spotsFor(map, order, came, []), name };      // a rider arrives mounted (#2432)
 }
 function applyReset(s, id, rec, plan, ev) {
   const keep = new Set(plan.order.map((e) => e.id));

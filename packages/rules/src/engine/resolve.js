@@ -723,6 +723,7 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   const slots = seats.map((e) => (behind(e) ? { id: e.id, init: null, dex: e.abil.dex, [sideOf(e)]: behind(e) } : rollInit(s, e, faces, ev)));
   for (const o of slots) if (tieOf(o)) o.init = slots.find((x) => x.id === tieOf(o)).init;
   s.encounter.order = initiativeSort(slots);
+  if (!seats.some((e) => e.side === 'foe')) s.encounter.foeless = true;      // not a fight to be won until a foe joins it (encounter.js `checkEnd`, #2432); withheld from players (view.js `viewEncounter`)
   ev.push({ type: 'encounterStart', fight: s.encounter.id, where: s.encounter.where, center, radius, order: s.encounter.order.map((o) => ({ ...o, ...faces[o.id] })) });
   for (const e of seats) if (!behind(e)) ownCount(s, e, m0, ev);
   advanceTurn(s, ev);

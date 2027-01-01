@@ -11,8 +11,8 @@ import { NIGHTS } from '../daylight.js';
 import { copyPacks, packsProblem } from '../content/packs.js';
 import { lintMap, mapDeltaShape, migrateMap } from '../map.js';
 import { waterChange } from '../tides.js';
-import { arrivalSpots, marchOrder, nodeOf, pinOf, setPin, isFolded, moduleOfId, PREPARED, unfold } from '../places.js';
-import { JOURNEY_ON, loadNode, partyPlaces, placeIn, putCreature } from './travel.js';
+import { marchOrder, nodeOf, pinOf, setPin, isFolded, moduleOfId, PREPARED, unfold } from '../places.js';
+import { JOURNEY_ON, loadNode, partyPlaces, placeIn, putCreature, spotsFor } from './travel.js';
 import { pruneKnowing } from './knowing.js';
 import { sweep } from './crossing.js';
 import { endHold } from './grapples.js';
@@ -23,7 +23,7 @@ import { SIGHT_RULES, tileSent, unknown } from '../vision.js';
 import { SQUARE_COVERS } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
 import { conditionDef, immuneTo } from '../modifiers.js';
-import { able, ARENA_RADIUS, control, controllerOf, current, DICE_KINDS, ent, fail, inFight, living, need, outsideRule, ownerOf, Pause, payAction, pocketOf, RuleError, spot, up } from './shared.js';
+import { able, ARENA_RADIUS, control, controllerOf, current, DICE_KINDS, ent, fail, inFight, living, mountOf, need, outsideRule, ownerOf, riderOf, Pause, payAction, pocketOf, RuleError, spot, up } from './shared.js';
 import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, driveObject, fitsOn, joinEncounter, lookAround, objectName, objectOf, leaveApart, placeCreature, reveal, revealRegion, setObject, summonCaster, takenWords, unfollow, unhide } from './world.js';
 import { condition, GRANTS, grantOf, heal, letGo, resistFailure, savingThrow } from './rolls.js';
 import { ABILITIES, DAMAGE_TYPES } from '../content/schema.js';
@@ -44,6 +44,8 @@ import { entered, snapshot } from '../zones.js';
 // whether it sent the action or is asked. The DM may not take one away whose action a player sent either: the DM's answer would have to run a player's action with the DM's
 // role, which skips the translation of a player's ids and takes every DM branch of every handler, so it could do more than the player could. The DM may give up one that is only
 // asked: the DM answers for it. The words name no creature: that a question waits is told to everyone already (engine.js), and who it is about may not be known to this player.
+// Who comes along when the map is changed with no place kept (`loadMap`): the party, and the other of a riding pair with one of them, whatever its side (a rider arrives mounted, #2432).
+const arrives = (s, e) => e.side === 'party' || mountOf(s, e)?.side === 'party' || riderOf(s, e)?.side === 'party';
 const WAITING = 'Answer the waiting question first, or undo.';
 function keepWhileWaiting(s, e, ctx) {
   if (!s.pending) return;
@@ -457,10 +459,9 @@ export const handlers = {
     problems.length === 0 || fail(`That map can't be used. ${problems[0]}`);
     typeof a.entry === 'string' || a.entry === undefined || fail('Name an entry by its id.');
     // Arrivals come in marching order and at the entry's starts, or the starts of no entry (places.js, arrivalSpots).
-    const all = Object.values(s.entities), party = marchOrder(all.filter((e) => e.side === 'party'), all);
-    const r = arrivalSpots(map, party.length, a.entry ?? null);
-    const spots = r.spots ?? fail(r.problem);
-    const leaving = new Set(Object.values(s.entities).filter((e) => e.side !== 'party').map((e) => e.id));
+    const all = Object.values(s.entities), party = marchOrder(all.filter((e) => arrives(s, e)), all);
+    const spots = spotsFor(map, party, a.entry ?? null, []);      // a rider takes no cell of its own: it arrives mounted (#2432)
+    const leaving = new Set(all.filter((e) => !arrives(s, e)).map((e) => e.id));
     for (const id of leaving) LEAVING.add(id);      // they are about to be deleted: no `afterEnd` runs on them
     try {
       for (const fx of [...effectsOf(s)]) if (leaving.has(fx.source) || fx.parts.some((p) => leaving.has(p.target))) endEffect(s, ev, fx, 'the party moved on');
@@ -1248,7 +1249,7 @@ function begin(s, a, ctx, ev) {
   doc.from = target;
   // Creatures that are not the party stay on the map left, and the engine keeps no map of creatures (until travel's parking): the DM is told
   // who is not kept, never left to find out.
-  const behind = Object.values(s.entities).filter((e) => e.side !== 'party' && !e.dead);
+  const behind = Object.values(s.entities).filter((e) => !arrives(s, e) && !e.dead);
   const unplayed = untouchedValley(s, behind);                 // nothing of the DM's is lost with a new table's own valley: no note (#2200)
   if (from) {
     delete from.rec.delta.maps[from.id];       // the map left last goes to the end of the order, so the first kept is the oldest left
