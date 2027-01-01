@@ -12,6 +12,21 @@ import { STOCK_MAPS } from './shared/content/maps/index.js';
 import { escStrict as esc } from './esc.js';
 import { areaById, brushArea, makeArea, removeArea, renameArea, sentAreas } from './shopareas.js';       // #2125
 
+// Which way a thing faces while a table has yet to answer (#2415), as `sentAreas` does for shop areas. `now(key, is)`, `is` the map's word: what was last sent, until the map has answered with
+// it, says something that was not sent (an Undo, another DM page), or `wait` ms have passed (it was refused). Answers come in the order sent, so what the map already says (Left, then Right) answers nothing.
+export function sentTurns({ wait = 4000, clock = () => Date.now() } = {}) {
+  const all = new Map();
+  const now = (key, is) => {
+    const s = all.get(key);
+    if (!s) return is;
+    if (is !== s.seen) { s.queue.splice(0, s.queue.indexOf(is) + 1 || s.queue.length); s.seen = is; }
+    if (s.queue.length && clock() - s.at <= wait) return s.queue.at(-1);
+    all.delete(key);
+    return is;
+  };
+  return { now, sent(key, is, turn) { now(key, is); const s = all.get(key) ?? { seen: is, queue: [] }; s.queue.push(turn); s.at = clock(); all.set(key, s); } };
+}
+
 const $ = (id) => document.getElementById(id);
 // A blank map on a grid: 7 hexes across, or a block of 7 by 7 squares. Used by the editor's New map and by the start page's Make a map (start-page.md S3).
 export function blankMap(grid = 'hex') {
@@ -106,7 +121,7 @@ export class Editor {
     this.toast = (m, quiet) => tell(this.say(m), quiet);
     this.on = false;
     this.tool = 'paint'; this.terrain = 'stone'; this.wdepth = WATER_DEPTH.default; this.wtile = null; this.panel = null; this.brush = 0; this.kind = 'wall';
-    this.def = Object.keys(CONTENT.objects)[0]; this.region = ''; this.area = ''; this.sentAreas = sentAreas(); this.levelId = null; this.showAll = false;
+    this.def = Object.keys(CONTENT.objects)[0]; this.region = ''; this.area = ''; this.sentAreas = sentAreas(); this.sentTurns = sentTurns(); this.levelId = null; this.showAll = false;
     this.pending = null;          // the first hex of a two-tap edit: { q, r, level }
     this.armed = null;            // a button that needs a second tap
     this.tmode = 'wall'; this.tdef = Object.values(CONTENT.objects).find((o) => o.kind === 'door')?.id; this.snap = 1;
@@ -614,14 +629,14 @@ export class Editor {
     this.refresh();
   }
   // Which way the thing open in Properties faces (#2415): the map's own word for it, or what was just sent to a table that has not answered yet. Never the form's draft, so Undo is not undone by Save.
-  #turnOf(o) { const sent = this.props.turnSent; return sent?.was === this.S.map ? sent.turn : o.turn ?? 0; }
+  #turnOf(o) { return this.sentTurns.now(`${this.S.map.id}/${o.id}`, o.turn ?? 0); }
   // One step of the grid, left (anticlockwise seen from above) or right: an edit of its own, so Undo takes it back, and nothing else typed in the form goes with it.
   #turn(by) {
     const P = this.props, was = this.S.map, o = P && was.objects.find((x) => x.id === P.id);
     if (!o) return;
     const turn = (this.#turnOf(o) + by * turnStep(this.G) + 360) % 360, { turn: _old, ...rest } = o;
     const sent = this.edit([{ op: 'object', object: { ...rest, ...(turn && { turn }) } }]);
-    if (sent && this.S.map === was) P.turnSent = { was, turn };
+    if (sent && this.S.map === was) this.sentTurns.sent(`${was.id}/${o.id}`, o.turn ?? 0, turn);       // a table that answers later; a solo game has answered already
     this.#syncTurn();
   }
   #syncTurn() {
