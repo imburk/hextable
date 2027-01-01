@@ -353,6 +353,7 @@ export const handlers = {
       // Under the navigation map they cross: they set out from it or from below it, so the site tells the players of no place they do not know.
       let parent = waysOf(r)[j.dir]?.[0]?.node ?? null;
       for (let n = 0; parent !== null && nodeOf(s, parent)?.kind !== 'nav' && n < 16; n++) parent = nodeOf(s, parent)?.parent ?? null;
+      endPace(s);                                         // nobody is travelling while they fight beside the road: journeyResume puts it back. Before the site, so that their first look there is without it
       const id = intoSite(s, { doc, name, parent, pin: null, ids, entry: a.entry }, ev, true);
       Object.assign(j, { wayside: id, from, scene: from === ROAD && sc ? sc : null });
       if (j.scene?.open) ev.push({ type: 'sceneEnd', scene: sc.id, title: sc.title, why: 'set aside' });
