@@ -1627,3 +1627,11 @@ test('#2404: a worn suit and a held Shield are one row each, with no Give or Dro
   e.sheet = { armourCarried: 'chain-mail', shield: true, shieldStowed: true }; e.gear = ['Chain Mail', 'Shield'];
   assert.deepEqual(itemRows(s, e, { dm: true }).names.map((n) => n.label), ['Chain Mail', 'Shield'], 'not on: as before');
 });
+
+test('#2404: a player keeps the chip of an effect of their own that is on no creature, on the sheet too', () => {
+  const s = newGame(7), e = s.entities.wizard;
+  s.effects = [{ id: 'fx1', name: 'Web', source: e.id, conc: false, lasts: '1 hour', until: null, parts: [] }];
+  assert.match(statusHtml(s, e, { full: true }), /data-how="fx:fx1"/);
+  s.effects[0].parts = [{ target: 'fighter' }];
+  assert.doesNotMatch(statusHtml(s, e, { full: true }), /fx:fx1/);
+});

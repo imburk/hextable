@@ -243,8 +243,8 @@ test('#2404: a caster does not wear the chip of what his spell does to another',
   const S = { effects: [ray, { id: 'fx8', name: 'Web', source: 'wizard', conc: false, parts: [] }] };
   const names = (id, dm) => effectsOn(S, { id }, dm).map((f) => f.name);
   assert.deepEqual(names('fighter'), ['Ray of Frost']);
-  assert.deepEqual(names('wizard'), []);
-  assert.deepEqual(names('wizard', true), ['Web'], 'what is on nobody stays in the DM\'s row of its caster');
+  assert.deepEqual(names('wizard'), ['Web'], 'what is on nobody stays with its caster, for a player too');
+  assert.deepEqual(names('wizard', true), ['Web']);
   ray.conc = true;
-  assert.deepEqual(names('wizard'), ['Ray of Frost'], 'but what he concentrates on he wears');
+  assert.deepEqual(names('wizard'), ['Ray of Frost', 'Web'], 'and what he concentrates on he wears');
 });
