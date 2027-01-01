@@ -64,7 +64,7 @@ models.json     the manifest, at most 256 KB
 - `byId` takes SRD ids and homebrew ids (`hb-<pack>-<id>`) alike; it is checked as text, never against content (a homebrew id may not be loaded).
 - `scale` (0.5 to 1.5, default 1) trims the fit of `fit()` in `models.js`; it never changes the footprint, picking or reach. This amends Decision 4's
   "the size wins": the fit still wins, the trim is inside it. `turn` is degrees (-180 to 180) added to the creature's heading, for a model that
-  faces the other way. `height` is feet (0 to 30) it floats above where it stands (the existing `lift` of a rider is another thing).
+  faces the other way. A map object's own `turn` (#2415, `maps-and-objects.md`) is added to it. `height` is feet (0 to 30) it floats above where it stands (the existing `lift` of a rider is another thing).
 - Limits (one table in `modelpack.js`, `MODEL_LIMITS`). **Zip**: 450 entries (341 plus rigs and room), 200 MB, unpacked 200 MB (the owner's own 400 KB
   budget times 341 is 136 MB, plus half), a name of 100 bytes, as `ZIP_LIMITS`; the module's 320 entries and 100 MB cannot hold it.
   **One GLB**: 4 MB (ten times the largest shipped; the owner's are under 0.4 MB), 20,000 triangles (refused; above 8,000, more than any shipped
