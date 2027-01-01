@@ -8,6 +8,9 @@
 //   conn.send(string), conn.close(), conn.onmessage = (string) => {}, conn.onclose = () => {}
 //   conn.oncontrol = () => boolean   asked before a ping or pong frame is handled; false drops the frame and closes the connection
 //                                    (the table server takes a token from the connection's message bucket there)
+//   conn.ping()      send a ping frame; a browser answers it by itself, a hidden page's too
+//   conn.onheard = () => {}   told after each arrival from the peer that left the connection open: any bytes (a message, a part of one,
+//                                    a ping, a pong), never its close (#2422)
 //   conn.onbacklog = (waiting, limit) => {}   told, once, that the connection is being closed because its peer stopped reading
 //   conn.drained(deadlineMs?) -> Promise   settles once everything sent so far has left the server's memory (the kernel took it; it is not a
 //                                    receipt from the peer), or the connection is gone; with a deadline, a peer still not reading when it
@@ -43,7 +46,7 @@ export function acceptWebSocket(req, socket, { maxPayload = 256 * 1024, maxBackl
     `Sec-WebSocket-Accept: ${accept}\r\n\r\n`);
   socket.setNoDelay(true);
 
-  const conn = { onmessage: null, onclose: null, oncontrol: null, onbacklog: null, open: true, maxPayload, maxBacklog, maxFrames };
+  const conn = { onmessage: null, onclose: null, oncontrol: null, onheard: null, onbacklog: null, open: true, maxPayload, maxBacklog, maxFrames };
   // What has arrived and is not yet a whole frame: the chunks as they came and their total length. They are joined once, when the
   // frame they belong to is all here, so a large frame that arrives in small pieces is copied once and not once per piece.
   let chunks = [], have = 0, parts = [], partsSize = 0, partsFrames = 0;
@@ -112,6 +115,7 @@ export function acceptWebSocket(req, socket, { maxPayload = 256 * 1024, maxBackl
     socket.destroy();
   };
   conn.send = (text) => { if (conn.open) put(frame(0x1, Buffer.from(String(text)))); };
+  conn.ping = () => { if (conn.open) put(frame(0x9, Buffer.alloc(0))); };
   // Settles when nothing is waiting for the peer any more (the kernel has taken it all), or the connection has ended: the table server holds
   // an export's place until then. A peer that has not taken it by `deadlineMs` is closed as one whose backlog is too long (#1426). Polled, so it
   // works the same on any socket; only a caller that asked for it pays for it.
@@ -133,8 +137,7 @@ export function acceptWebSocket(req, socket, { maxPayload = 256 * 1024, maxBackl
   const badFrame = () => { farewell(frame(0x8, Buffer.from([0x03, 0xea]))); };
   conn.close = () => { farewell(frame(0x8, Buffer.alloc(0))); };
 
-  socket.on("data", (chunk) => {
-    if (draining) return;                                      // discard until the client hangs up
+  const take = (chunk) => {
     chunks.push(chunk); have += chunk.length;
     for (;;) {
       if (have < 2) return;
@@ -179,6 +182,11 @@ export function acceptWebSocket(req, socket, { maxPayload = 256 * 1024, maxBackl
       conn.onmessage?.(text);
       if (!conn.open) return;
     }
+  };
+  socket.on("data", (chunk) => {
+    if (draining) return;                                      // discard until the client hangs up
+    take(chunk);
+    if (conn.open) conn.onheard?.();
   });
   // A peer that sends a FIN and no close frame has gone away (T179): the HTTP server's sockets allow half-open, so without this
   // nothing runs until a write fails, and an idle connection keeps its place in its address's count for as long as the server runs.
