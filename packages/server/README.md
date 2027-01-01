@@ -825,7 +825,7 @@ with no entries.
   in such a frame is still held to 1 MiB. A larger frame closes the connection with code 1009.
 - **Shop actions.** `market` (the DM imports or removes a market pack): 1 MiB from the DM, 4 KB
   from a player, whom the rules refuse anyway. The DM's `openShop`, `shopEdit`, `showShop`,
-  `revealGoods` and `closeShop`, and `quote`, `buy`, `chipIn`, `sell` and `take`: 4 KB, whoever
+  `revealGoods` and `closeShop`, and `quote`, `buy`, `chipIn`, `sell`, `take` and `exchange`: 4 KB, whoever
   sends them. A market's pictures (`assets`) count towards the 1 MiB and are dropped on import.
 - **Idle tables.** A table nobody has sat down at, acted in or left for 30 days stops counting
   against the cap of 500 tables, so abandoned tables cannot lock out new ones. It is not
