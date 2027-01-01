@@ -76,9 +76,10 @@ button.sh-place { width: 100%; min-height: 44px; display: flex; align-items: cen
 .sd-tick { display: flex; align-items: center; gap: 8px; min-height: 44px; } .sd-tick input { flex: none; width: 22px; min-height: 22px; }
 /* Change coins (#2417; changecoins.js): the line under the purse, and in the DM's Give. Thumb-sized. */
 .sh-change { padding: 8px 16px 10px; background: var(--panel-2); border-bottom: 1px solid var(--line); }
-.sh-purse button[data-sh="change"] { min-height: 44px; } .sh-purse button[aria-expanded="true"] { border-color: var(--accent); }
-.cc-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
-.cc-row label { flex: 1 1 80px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; font-weight: 700; }
-.cc-row input, .cc-row select { width: 100%; min-width: 0; min-height: 44px; padding: 4px 8px; background: var(--panel-solid); color: inherit; border: 1px solid var(--line); border-radius: var(--radius); font: inherit; font-size: 16px; }
-.cc-row button { flex: 1 1 120px; min-height: 48px; } .cc-row .cc-go { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
-.cc-says { margin: 8px 0; font-weight: 700; } .cc-few { margin: 6px 0 0; font-size: 13px; color: var(--muted); } .cc-few[hidden] { display: none; }
+.sh-purse button[data-sh="change"] { min-height: 44px; } .sh-purse .sh-tabs { margin-left: auto; } .sh-purse button[aria-expanded="true"] { border-color: var(--accent); }
+.xc-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.xc-row label { flex: 1 1 80px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; font-weight: 700; }
+.xc-row input, .xc-row select { width: 100%; min-width: 0; min-height: 44px; padding: 4px 8px; background: var(--panel-solid); color: inherit; border: 1px solid var(--line); border-radius: var(--radius); font: inherit; font-size: 16px; }
+.xc-row button { flex: 1 1 120px; min-height: 48px; } .xc-row .xc-go { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.xc-says { margin: 8px 0; font-weight: 700; } .xc-few { margin: 6px 0 0; font-size: 13px; color: var(--muted); } .xc-few[hidden] { display: none; }
+#gv-xc-open { min-height: 44px; }

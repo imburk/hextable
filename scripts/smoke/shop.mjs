@@ -1,5 +1,5 @@
 // The storefront (docs/specs/shops.md, P5; #2120): the DM on a desk and a player on a phone with touch, at a hosted table.
-import { scenario, wait, state, waitShown, open, closeMenu, openTab, openMenu, freeHero, selectAndMove, settle, sleep, onCanvas, panelTab } from './lib.mjs';
+import { scenario, wait, state, waitShown, open, closeMenu, openTab, openMenu, openFold, freeHero, selectAndMove, settle, sleep, onCanvas, panelTab } from './lib.mjs';
 
 const MARKET = {
   format: 'hextable-market', v: 1, id: 'smoke-goods', name: 'Smoke goods', version: 1,
@@ -107,6 +107,27 @@ async function shop(browser, url) {
         await tap('[data-sh="buying"]');
       });
 
+      await run.do('it changes coins beside the purse, into silver and back to the fewest, and the purse is worth the same (#2417)', async () => {
+        await tap('[data-sh="change"]'); await says(phone, '.sh-change .xc-says', 'It takes 10 GP to make 1 PP.');
+        if (!await phone.locator('.sh-change [data-xc="go"]').isDisabled()) throw new Error('Change is open with nothing to give');
+        await phone.selectOption('#sh-xc-to', 'sp'); await phone.fill('#sh-xc-n', '7'); await says(phone, '.sh-change .xc-says', '7 GP become 70 SP');
+        const tight = await small(phone); if (tight.length) throw new Error(`smaller than a thumb: ${tight.join(', ')}`);
+        await shot(phone, 'change-phone');
+        await tap('.sh-change [data-xc="go"]'); await says(phone, '#sh-coins', '2 GP 75 SP'); await purse(me, 950); await waitShown(phone, '.sh-change', false);
+        await tap('[data-sh="change"]'); await says(phone, '.sh-change .xc-few', 'Fewest coins would make 9 GP 5 SP.'); await tap('.sh-change [data-xc="fewest"]');
+        await says(phone, '#sh-coins', '9 GP 5 SP'); await purse(me, 950); await waitShown(phone, '.sh-change', false);
+      });
+
+      await run.do('the DM changes a hero\'s coins from Give, with no shop (#2417)', async () => {
+        await openMenu(host, ['dm', 'creatures']); await openFold(host, 'give'); await host.evaluate((i) => window.hextable.select(i), helper);
+        await click('#dm-give [data-mode="coins"]'); await click('#gv-xc-open'); await says(host, '#gv-change .xc-says', '10 GP become 1 PP');
+        await host.locator('#gv-change [data-xc="go"]').scrollIntoViewIfNeeded(); await shot(host, 'change-give-desk');
+        await click('#gv-change [data-xc="go"]'); await wait(host, (i) => window.hextable.state.entities[i].coins?.pp === 1, helper); await waitShown(host, '#gv-change .xc', false);
+        if (await cp(host, helper) !== 1000) throw new Error('the purse is not worth what it was');
+        await closeMenu(host);
+        await act({ type: 'exchange', actor: helper, from: 'pp', n: 1, to: 'gp' }); await wait(host, (i) => window.hextable.state.entities[i].coins?.gp === 10, helper);
+      });
+
       await run.do('it buys the longsword with help: a hero the DM plays pledges, and the buyer pays the rest', async () => {
         await tap('[data-line="longsword"]'); await enabled(phone, '[data-sh="help"]'); await tap('[data-sh="help"]'); await waitShown(phone, '.sh-joint', true, 10000);
         if (!await phone.locator('[data-sh="pay"]').isDisabled()) throw new Error('Pay is open while the buyer is short');
@@ -153,7 +174,7 @@ async function shop(browser, url) {
         await openTab(phone, 'log');
         await wait(phone, () => /takes Dagger from a strongbox\./.test(document.querySelector('#log-list').textContent));
         const t = await phone.evaluate(() => document.querySelector('#log-list').textContent);
-        for (const w of ['buys Rope at the Outfitter for 1 GP', 'sells Rope to the Outfitter for 5 SP', 'pledges 6 GP towards Longsword', 'buys Longsword at the Outfitter for 15 GP', 'takes 30 GP from a strongbox']) if (!t.includes(w)) throw new Error(`the log does not say "${w}"`);
+        for (const w of ['buys Rope at the Outfitter for 1 GP', 'changes 7 GP into 70 SP', 'changes 10 GP into 1 PP', 'sells Rope to the Outfitter for 5 SP', 'pledges 6 GP towards Longsword', 'buys Longsword at the Outfitter for 15 GP', 'takes 30 GP from a strongbox']) if (!t.includes(w)) throw new Error(`the log does not say "${w}"`);
         if (/receives (Rope|Longsword|Chain Mail|Dagger)/.test(t)) throw new Error('the log says a trade twice');
       });
 

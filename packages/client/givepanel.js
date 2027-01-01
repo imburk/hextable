@@ -186,7 +186,7 @@ export function initGivePanel({ host, state, act, selected, toast }) {
     const box = $('gv-change'), e = hero();
     if (ccFor !== (e?.id ?? null)) { cc = null; ccFor = e?.id ?? null; }
     box.hidden = !e;
-    const html = !e ? '' : `<button type="button" id="gv-cc-open" aria-expanded="${!!cc}">Change coins</button>${cc ? `<p class="note">${esc(e.name)} has ${esc(formatCoins(e.coins))}.</p>${changeHtml('gv', e.coins, cc)}` : ''}`;
+    const html = !e ? '' : `<button type="button" id="gv-xc-open" aria-expanded="${!!cc}">Change coins</button>${cc ? `<p class="note">${esc(e.name)} has ${esc(formatCoins(e.coins))}.</p>${changeHtml('gv', e.coins, cc)}` : ''}`;
     if (html === ccDrawn) return;
     const had = box.contains(document.activeElement) ? document.activeElement.id : '';
     box.innerHTML = ccDrawn = html;
@@ -224,22 +224,22 @@ export function initGivePanel({ host, state, act, selected, toast }) {
     if (t.id === 'gv-q') { f.q = t.value; f.pack = ''; results(); needsDraw(); says(); }
     else if (t.id === 'gv-count') { f.count = t.value === '' ? '' : Number(t.value); says(); }
     else if (t.dataset.coin) { f.coins[t.dataset.coin] = t.value; says(); }
-    else if (t.dataset.cc === 'n') { cc.n = t.value; paintChange($('gv-change'), hero().coins, cc); ccDrawn = ''; }       // the box typed in is not drawn again
+    else if (t.dataset.xc === 'n') { cc.n = t.value; paintChange($('gv-change'), hero().coins, cc); ccDrawn = ''; }       // the box typed in is not drawn again
   });
   host.addEventListener('change', (ev) => {
     const t = ev.target;
     if (t.dataset.need) { f[t.dataset.need] = t.value; says(); }
-    else if (t.dataset.cc === 'from') { cc = { from: t.value, to: cc.to }; changer(); }
-    else if (t.dataset.cc === 'to') { cc.to = t.value; changer(); }
+    else if (t.dataset.xc === 'from') { cc = { from: t.value, to: cc.to }; changer(); }
+    else if (t.dataset.xc === 'to') { cc.to = t.value; changer(); }
     else if (t.id === 'gv-to') { f.to = GIVE_TO.some(([v]) => v === t.value) ? t.value : 'selected'; says(); }
   });
   host.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.id === 'gv-q') { ev.preventDefault(); ev.target.blur(); } });
   host.addEventListener('click', (ev) => {
     const b = ev.target.closest('button'); if (!b || !host.contains(b)) return;
-    if (b.id === 'gv-cc-open') { cc = cc ? null : {}; return changer(); }
-    if (b.dataset.cc) {
+    if (b.id === 'gv-xc-open') { cc = cc ? null : {}; return changer(); }
+    if (b.dataset.xc) {
       const e = hero(); if (!e) return;
-      if (act(b.dataset.cc === 'fewest' ? fewestAction(e.id) : changeAction(e.id, changeForm(e.coins, cc)))) { cc = null; changer(); }     // done: the line closes
+      if (act(b.dataset.xc === 'fewest' ? fewestAction(e.id) : changeAction(e.id, changeForm(e.coins, cc)))) { cc = null; changer(); }     // done: the line closes
       return;
     }
     if (b.dataset.mode) { f.mode = b.dataset.mode; return redraw(); }

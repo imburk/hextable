@@ -448,7 +448,7 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
     const h = ev.target.closest('[data-hag]')?.dataset.hag;
     if (h) return send((s, shop) => { const t = haggleTools(s, shop, refOf(), who, hag, me()), go = h === 'set' ? t.set(hag.price) : t[h]; if (go.why) toast(go.why); return go; });
     if (ev.target === wrap) return close();
-    const c = ev.target.closest('button[data-cc]')?.dataset.cc;
+    const c = ev.target.closest('button[data-xc]')?.dataset.xc;
     if (c) return send((s, shop) => ({ why: '', action: c === 'fewest' ? fewestAction(who, shop.id) : changeAction(who, changeForm(s.entities[who]?.coins, cc), shop.id) }));
     const item = ev.target.closest('[data-line]'), b = ev.target.closest('[data-sh]');
     if (item) { line = item.dataset.line; qty = 1; want = {}; hag = {}; draw(); wrap.querySelector(`[data-line="${CSS.escape(line)}"]`)?.scrollIntoView({ block: 'nearest' }); return; }
@@ -478,7 +478,7 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
       send((s, shop) => { const j = jointRows(s, shop, who, me(), mayAct()).find((x) => x.id === jid); return !j ? null : k === 'pay' ? j.pay : k === 'calloff' ? j.cancel : k === 'pledge' ? pledgeButton(s, shop, jid, who, pledge[jid], me()) : { why: '', action: { type: 'chipIn', actor: who, shop: shop.id, joint: jid, share: 0 } }; });
     }
   });
-  wrap.addEventListener('change', (ev) => { if (ev.target.id === 'sh-skill') { hag.skill = ev.target.value; draw(); } if (ev.target.id === 'sh-who') { who = ev.target.value; cc = {}; draw(); } const k = ev.target.dataset.cc; if (k === 'from') { cc = { from: ev.target.value, to: cc.to }; draw(); } if (k === 'to') { cc.to = ev.target.value; draw(); } const x = ev.target.dataset.share; if (x) { if (ev.target.checked) apart.delete(x); else apart.add(x); draw(); } });
+  wrap.addEventListener('change', (ev) => { if (ev.target.id === 'sh-skill') { hag.skill = ev.target.value; draw(); } if (ev.target.id === 'sh-who') { who = ev.target.value; cc = {}; draw(); } const k = ev.target.dataset.xc; if (k === 'from') { cc = { from: ev.target.value, to: cc.to }; draw(); } if (k === 'to') { cc.to = ev.target.value; draw(); } const x = ev.target.dataset.share; if (x) { if (ev.target.checked) apart.delete(x); else apart.add(x); draw(); } });
   // Typing how many coins changes the button's words and reason in place, so the field under the finger is not drawn again.
   wrap.addEventListener('input', (ev) => {
     if (ev.target.id === 'sh-find') {                       // the cards are hidden where they stand, so the box under the finger is not drawn again
@@ -486,7 +486,7 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
       for (const r of drawn) wrap.querySelector(`[data-line="${CSS.escape(r.id)}"]`).closest('li').hidden = !wanted(r, find);
       $('sh-none').hidden = drawn.some((r) => wanted(r, find)); delete wrap.dataset.sig; return;
     }
-    if (ev.target.dataset.cc === 'n') {                     // the words and buttons change in place, under the box being typed in
+    if (ev.target.dataset.xc === 'n') {                     // the words and buttons change in place, under the box being typed in
       cc.n = ev.target.value;
       const s = state(), e = s.entities[who]; paintChange(wrap.querySelector('.sh-change'), e.coins, cc, ccWhy(s, shopNow(), e)); delete wrap.dataset.sig; return;
     }

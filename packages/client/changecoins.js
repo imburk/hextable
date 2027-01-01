@@ -37,18 +37,18 @@ function shown(purse, typed, { refused = '', fewRefused = '' } = {}) {
 // The line as HTML. `p` keeps the ids apart where two are on the page.
 export function changeHtml(p, purse, typed, why) {
   const v = shown(purse, typed, why), f = v.form;
-  const pick = (k, label, list, cur) => `<label>${label} <select id="${p}-cc-${k}" data-cc="${k}">${list.map((x) => `<option value="${x}"${x === cur ? ' selected' : ''}>${x.toUpperCase()}</option>`).join('')}</select></label>`;
-  return `<div class="cc" role="group" aria-label="Change coins">
-    ${f.from ? `<div class="cc-row"><label>How many <input id="${p}-cc-n" data-cc="n" type="number" inputmode="numeric" enterkeyhint="done" min="1" step="1" value="${esc(f.n)}"></label>${pick('from', 'From', f.froms, f.from)}${pick('to', 'Into', f.tos, f.to)}</div>` : ''}
-    <p class="cc-says" role="status">${esc(v.says)}</p>
-    ${f.from ? `<div class="cc-row"><button type="button" class="cc-go" data-cc="go"${v.go ? '' : ' disabled'}>Change</button><button type="button" data-cc="fewest"${v.fewGo ? '' : ' disabled'}>Fewest coins</button></div>` : ''}
-    <p class="cc-few"${v.few ? '' : ' hidden'}>${esc(v.few)}</p></div>`;
+  const pick = (k, label, list, cur) => `<label>${label} <select id="${p}-xc-${k}" data-xc="${k}">${list.map((x) => `<option value="${x}"${x === cur ? ' selected' : ''}>${x.toUpperCase()}</option>`).join('')}</select></label>`;
+  return `<div class="xc" role="group" aria-label="Change coins">
+    ${f.from ? `<div class="xc-row"><label>How many <input id="${p}-xc-n" data-xc="n" type="number" inputmode="numeric" enterkeyhint="done" min="1" step="1" value="${esc(f.n)}"></label>${pick('from', 'From', f.froms, f.from)}${pick('to', 'Into', f.tos, f.to)}</div>` : ''}
+    <p class="xc-says" role="status">${esc(v.says)}</p>
+    ${f.from ? `<div class="xc-row"><button type="button" class="xc-go" data-xc="go"${v.go ? '' : ' disabled'}>Change</button><button type="button" data-xc="fewest"${v.fewGo ? '' : ' disabled'}>Fewest coins</button></div>` : ''}
+    <p class="xc-few"${v.few ? '' : ' hidden'}>${esc(v.few)}</p></div>`;
 }
 // The words and buttons set again where they stand, so the box being typed in is not drawn again.
 export function paintChange(box, purse, typed, why) {
   const v = shown(purse, typed, why), $ = (s) => box.querySelector(s);
-  $('.cc-says').textContent = v.says;
-  const few = $('.cc-few'); few.textContent = v.few; few.hidden = !v.few;
-  const go = $('[data-cc="go"]'); if (go) go.disabled = !v.go;
-  const fewer = $('[data-cc="fewest"]'); if (fewer) fewer.disabled = !v.fewGo;
+  $('.xc-says').textContent = v.says;
+  const few = $('.xc-few'); few.textContent = v.few; few.hidden = !v.few;
+  const go = $('[data-xc="go"]'); if (go) go.disabled = !v.go;
+  const fewer = $('[data-xc="fewest"]'); if (fewer) fewer.disabled = !v.fewGo;
 }
