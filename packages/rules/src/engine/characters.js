@@ -20,7 +20,7 @@ import { carryPlay, donned, landItem, makeEntity, newProblems, noteSpeed, putAwa
 import { partyPlaces, timePasses } from './travel.js';
 import { copiesOf, handHolds, handsHeld, handsUsed, inHand, looseName, looseOf, gearWeapon, movedWeapon, readiedRefusal, weaponChange, weaponName } from '../weapons.js';
 import { rollScore, rollScores, mayReroll, tableRule, topThree } from '../scores.js';
-import { cleanPurse, COINS, formatCoins, pay as payCoins, purseCp, addCoins } from '../market.js';
+import { cleanPurse, COINS, formatCoins, gearThing, pay as payCoins, purseCp, addCoins } from '../market.js';
 import { settle as settleCard } from '../todo.js';
 import { isRolled, levelsOwed, levelOfEntry, lowRule, rollLevel, rollsFor, sameRolls, trimRolls } from '../hitpoints.js';
 import { mod } from '../derive.js';
@@ -610,7 +610,12 @@ export const handlers = {
       if (readiedRefusal(e, e.gear[i])) {
         const moved = movedWeapon(e, gearWeapon(e.gear[i]).id, false);
         writeWeapons(s, e, weaponsSheet(e, moved), moved.gear.filter((_, j) => j !== i), ev);
-      } else e.gear.splice(i, 1);
+      } else {
+        // The last suit or Shield of its sheet goes from the sheet too, worn or not, as a readied weapon's attacks do.
+        const kit = kitLeaving(e, i);
+        e.gear.splice(i, 1);
+        if (kit) kitGone(s, e, kit.id, ev);
+      }
     } else e.gear.push(item);
     ev.push({ type: 'gear', id: e.id, item, why: 'dm', ...(a.take ? { taken: true, ...leftCount(s.entities[e.id].gear.filter((g) => String(g).toLowerCase() === item.toLowerCase()).length) } : {}) });
   },
@@ -894,6 +899,40 @@ export function spendOne(e, cost) {
 export const GEAR_MAX = 60;          // names a creature carries (derive.js holds a sheet's gear list to 60 as well)
 export const HAND_FEET = 5;          // pass: to a creature within 5 feet
 
+// The suit and Shield of a creature's own sheet are tied to names in its gear (T544; trade.js `sheetAfter` keeps the same rule for a sale).
+const armourNamed = (name) => Object.values(CONTENT.armour).find((a) => a.name.toLowerCase() === String(name).toLowerCase())?.id ?? null;
+const suitOf = (name) => gearThing(String(name), null, null, { named: armourNamed }).thing.item;
+const shieldOf = (sheet) => (sheet.shield === true ? 'shield' : sheet.shield);
+// Would the name at `i` going leave it without the suit or Shield its sheet has? { id, worn }, else null (no such thing, or another name of it stays).
+function kitLeaving(e, i) {
+  const id = e.sheet ? suitOf(e.gear[i]) : null;
+  if (!id || ![e.sheet.armour, e.sheet.armourCarried, shieldOf(e.sheet)].includes(id)) return null;
+  if (e.gear.some((g, j) => j !== i && suitOf(g) === id)) return null;
+  return { id, worn: e.sheet.armour === id || (shieldOf(e.sheet) === id && e.sheet.shieldStowed !== true) };
+}
+// The sheet without that suit or Shield.
+function kitGone(s, e, id, ev) {
+  const sheet = structuredClone(e.sheet);
+  if (sheet.armour === id) delete sheet.armour;
+  if (sheet.armourCarried === id) delete sheet.armourCarried;
+  if (shieldOf(sheet) === id) { delete sheet.shield; delete sheet.shieldStowed; }
+  resheet(s, e, sheet, ev);
+}
+// A suit or Shield that arrives by name joins the sheet as carried, not worn, where that place is free: so it can be put on again.
+function kitArrives(s, e, name, ev) {
+  const id = e.sheet && !e.form ? suitOf(name) : null;
+  if (!id) return;
+  const sheet = structuredClone(e.sheet);
+  if (CONTENT.armour[id].category === 'shield') {
+    if (sheet.shield !== undefined || (sheet.items ?? []).some((y) => CONTENT.items[y?.item]?.wear === 'shield')) return;
+    sheet.shield = id === 'shield' ? true : id; sheet.shieldStowed = true;
+  } else {
+    if (sheet.armour === id || sheet.armourCarried) return;
+    sheet.armourCarried = id;
+  }
+  resheet(s, e, sheet, ev);
+}
+
 // What `item` names on this creature. Refused if it has none, or if the item is in use: worn or held (taken off first
 // with `equip`, which is outside a fight). A magic item comes with what it is made of (`spec`: the sheet entry without
 // its key, `equipped` or `attuned`) and whether the creature is attuned to it or about to attune to it.
@@ -911,7 +950,9 @@ function holding(e, item) {
   i >= 0 || fail(`${e.name} has no ${named}.`);
   const held = readiedRefusal(e, e.gear[i]);
   held === '' || fail(held);
-  return { name: String(e.gear[i]), index: i };
+  const kit = kitLeaving(e, i);
+  !kit?.worn || fail(`${e.name} has ${e.gear[i]} on. Take it off first${kit.id === e.sheet.armour ? ' (that is done outside a fight)' : ''}.`);
+  return { name: String(e.gear[i]), index: i, ...(kit ? { kit: kit.id } : {}) };
 }
 // Is this name in its gear the light it carries (setLight with a torch, a lamp), and the only one of that name? Then
 // the light goes with it.
@@ -970,7 +1011,11 @@ function together(s, ev, ids, fn) {
 // that named it end with it, as the sheet no longer holds it), the character made again from the sheet.
 function takeOut(s, id, h, ev) {
   const e = s.entities[id];
-  if (h.key === undefined) return void e.gear.splice(h.index, 1);
+  if (h.key === undefined) {
+    e.gear.splice(h.index, 1);
+    if (h.kit) kitGone(s, e, h.kit, ev);
+    return;
+  }
   const sheet = structuredClone(e.sheet);
   sheet.items = sheet.items.filter((y) => y.id !== h.key);
   if (sheet.attuning?.item === h.key) delete sheet.attuning;
@@ -985,7 +1030,8 @@ function putIn(s, id, things, ev) {
   const now = s.entities[id];
   return things.map((x) => {
     if (x.spec && now.sheet) return { key: keys.shift() };
-    now.gear.push(x.name);
+    s.entities[id].gear.push(x.name);
+    if (!x.spec) kitArrives(s, s.entities[id], x.name, ev);
     if (x.spec?.from) ev.push({ type: 'manual', actor: id, name: x.name, partial: true, text: `${now.name} has no character sheet, so ${x.name} is kept by name only and the engine can no longer tell it from the others: when the spell that made it ends, the DM takes it away.` });
     return x.spec ? { nameOnly: true } : {};
   });
