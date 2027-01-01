@@ -41,6 +41,10 @@
 /* One line where nothing is to be typed: the DM while a player rolls, a player whose dice wait for the DM. It stands above the die, as the reaction's bar does. */
 #di .di-bar { pointer-events: auto; display: flex; align-items: center; gap: 10px; width: min(560px, 100%); margin-bottom: 74px; padding: 6px 8px 6px 12px; background: var(--panel-2); border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: 0 4px 22px #0009; }
 #di .di-bar-text { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 600; }
+#di .di-look { flex: none; align-self: center; min-height: 44px; min-width: 60px; padding: 0 10px; font-size: 14px; font-weight: 700; background: transparent; color: inherit; border: 1px solid var(--line); }
+/* #2430: a folded question is one line; with the sheet, log or menu open it stands at the top, off what is being read. */
+body.drawer-open #di.di-folded, body.drawer-modal #di.di-folded { place-items: start center; }
+body.drawer-open #di.di-folded .di-bar, body.drawer-modal #di.di-folded .di-bar { margin-bottom: 0; }
 #di .di-bar .di-time:empty { display: none; }
 #di .di-bar button { flex: none; min-height: 44px; padding: 0 12px; font-size: 14px; font-weight: 700; background: transparent; color: inherit; border: 1px solid var(--line); }
 #di .di-bar .di-bar-open { border-color: var(--accent); }

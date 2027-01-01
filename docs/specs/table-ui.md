@@ -2468,3 +2468,10 @@ A DM whose only screen is a phone. Client and table server; nothing of the rules
 - **The DM away.** When the table's DM has had no connection for 5 s the server says so to the players in the `link` channel (`packages/server/README.md`, Connection quality). The foot of a player's menu reads "The DM is away", and where the turn waits for the DM (a turn the DM's screen runs, the pause between turns, a question that is a DM creature's to answer) the note over the die reads "The DM is away. The fight goes on when they are back." (`waiting.js` `dmAwayWords`). Both go back by themselves. The DM is told nothing new about players.
 - **A DM who says nothing** (#2422). A locked phone often closes nothing, so a DM connection from which nothing has arrived for 30 s counts as gone too, and the players read the same words at once. At 20 s the server sends it a ping frame, which a hidden or idle page's browser answers by itself, so a DM who looks something up in another tab is not told away. The DM's page is unchanged.
 - **A foe run by hand.** The button of #2249 ("Attack it with Scimitar (Goblin Warrior 5's turn)") is offered on every turn the DM runs, not only a hero's nobody plays: the DM's selection does not move to a foe when its turn begins, so a tap on a hero only selected the hero and spoke of moving it. The button stands wherever a creature of the other side is selected, which may be from the start of the turn. While a turn the DM runs is on, selecting a creature other than the one up no longer says "Tap a hex to move".
+
+## Four things a phone table stopped on (#2430)
+
+- **A dice question folds.** The typed-dice card has "Look": the card becomes one line ("Your dice are still wanted") so the sheet, log and menu can be opened; "Back to the roll" brings the same question, with the faces already entered. Folding sends nothing and the server's clock runs on.
+- **A companion's mark** is square-cornered and carries its own initial, not its master's.
+- **"Companion of..."** stands with the selected creature in the DM's tools too; it sends the same `bond`.
+- **No "Mount..." row** where nothing of the creature's side is a size larger.

@@ -491,7 +491,7 @@ const questionUp = () => { if (!S || !answersAsk()) return false; const q = isDM
 const answersAsk = () => !isDM() || !!T?.solo;       // #1824: the viewer a reaction question waits for: a player, or the one at a solo table (the DM at a shared table may answer, but is not waited for)
 let rpInset = 0;       // #1824: the height of the reaction card, so the map's middle is the clear part above it (sizeDock)
 function toast(msg, info = false, ms = info ? 1600 : 3200) {
-  if (answersAsk() && (($('rp') && !$('rp').hidden) || ($('di') && !$('di').hidden)) && msg !== askedWords()) return;       // #1824: a question waits for this player: its card is the one thing said (a refusal of the answer shows in the card); the one line that says a question waits (#1784) is the exception
+  if (answersAsk() && (($('rp') && !$('rp').hidden) || ($('di') && !$('di').hidden && !$('di').classList.contains('di-folded'))) && msg !== askedWords()) return;       // #1824: a question waits for this player: its card is the one thing said (a refusal of the answer shows in the card); the one line that says a question waits (#1784) is the exception
   const el = $('toast');
   el.textContent = msg; el.classList.toggle('info', info); el.hidden = false;
   el.onclick = null; el.classList.remove('di-tap');       // #2244: only the own-dice message is tapped (diceOffer)
@@ -2425,7 +2425,7 @@ function refresh() {
       const leads = leading.has(x.id), sub0 = x.bond ? `${MONSTERS[x.tpl]?.name ?? x.bond.kind} \u00b7 ${boss ? shownName(S, boss) : 'someone'}'s ${x.bond.kind}` : `Level ${x.level} ${classTitle(x)}`, sub = leads ? `${sub0} \u00b7 leads the party` : sub0;
       const state = heroState(x, enc && x.id === cur, playedByOther(x) ? playerName(x) : null);       // #2358
       const frac = Math.round(Math.max(0, Math.min(1, hpFraction(x))) * 100);
-      return `<button type="button" class="pr${leads ? ' lead' : ''}${x.id === selId ? ' sel' : ''}${enc && x.id === cur ? ' now' : ''}${under ? ' under' : ''}" data-id="${esc(x.id)}" data-place="c:${esc(x.id)}"><span class="pr-sig" style="--c:${esc(x.look?.color || '#888')};--hp:${frac}%" aria-hidden="true"><b>${esc(shownName(S, x).slice(0, 1).toUpperCase())}</b></span><span class="pr-txt"><strong>${esc(shownName(S, x))}</strong><small>${esc(sub)}</small></span><span class="pr-state">${esc(state)}</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button>`;
+      return `<button type="button" class="pr${leads ? ' lead' : ''}${x.id === selId ? ' sel' : ''}${enc && x.id === cur ? ' now' : ''}${under ? ' under' : ''}" data-id="${esc(x.id)}" data-place="c:${esc(x.id)}"><span class="pr-sig${x.bond ? ' comp' : ''}" style="--c:${esc(x.look?.color || '#888')};--hp:${frac}%" aria-hidden="true"><b>${esc((x.bond ? x.name : shownName(S, x)).slice(0, 1).toUpperCase())}</b></span><span class="pr-txt"><strong>${esc(shownName(S, x))}</strong><small>${esc(sub)}</small></span><span class="pr-state">${esc(state)}</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button>`;
     }).join('');
     // #2183: those of the party who are not where the table is come after, each by its place; a tap reads their sheet. The DM is told which player is only watching.
     const watch = isDM() && !T.solo ? watchingIds(S) : new Set();
@@ -4339,21 +4339,32 @@ bondRow.innerHTML = `<select id="dm-bond-to" aria-label="Master of the selected 
   <label class="check"><input type="checkbox" id="dm-bond-noattack"> Can't attack</label>
   <button type="button" id="dm-bond" disabled>Bond selected</button><button type="button" id="dm-bond-free" disabled>Free selected</button>`;
 $('dm-fly').parentElement.after(bondRow);
+// #2430: the same bond, beside the selected creature too, where a DM looks for it. Only for a creature that can be bound.
+const compRow = document.createElement('div');
+compRow.className = 'row'; compRow.id = 'dm-comp-row'; compRow.hidden = true;
+compRow.innerHTML = `<label class="assign">Companion of... <select id="dm-comp-to"></select></label>
+  <label class="assign">as a <select id="dm-comp-kind" aria-label="What kind of companion">${$('dm-bond-kind').innerHTML}</select></label><button type="button" id="dm-comp">Make companion</button>`;
+$('dm-rename-row').after(compRow);
 let bondSig = '';
 function syncBond(picked) {
   const masters = Object.values(S.entities).filter((x) => x.id !== picked?.id && !x.dead && !x.bond && !x.hidden);
   const sig = masters.map((x) => `${x.id}:${x.name}`).join('|');
   const sel = $('dm-bond-to');
-  if (sig !== bondSig) { const keep = sel.value; bondSig = sig; sel.innerHTML = masters.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join(''); if (masters.some((x) => x.id === keep)) sel.value = keep; }
+  if (sig !== bondSig) { bondSig = sig; for (const s of [sel, $('dm-comp-to')]) { const keep = s.value; s.innerHTML = masters.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join(''); if (masters.some((x) => x.id === keep)) s.value = keep; } }
   const bound = !!picked?.bond;
   $('dm-bond').disabled = !picked || bound || picked.kind === 'pc' || !masters.length;
   $('dm-bond-free').disabled = !bound;
+  compRow.hidden = $('dm-bond').disabled;
   bondRow.title = bound ? `${picked.name} is ${S.entities[picked.bond.to]?.name ?? 'someone'}'s ${picked.bond.kind}.` : '';
   bondRow.dataset.bond = bound ? picked.bond.to : '';
 }
 $('dm-bond').onclick = () => {
   const e = S.entities[selId], to = $('dm-bond-to').value;
   if (e && to) act({ type: 'bond', actor: e.id, to, kind: $('dm-bond-kind').value, ...($('dm-bond-noattack').checked ? { noAttack: true } : {}) });
+};
+$('dm-comp').onclick = () => {
+  const e = S.entities[selId], to = $('dm-comp-to').value;
+  if (e && to) act({ type: 'bond', actor: e.id, to, kind: $('dm-comp-kind').value });
 };
 $('dm-bond-free').onclick = () => { const e = S.entities[selId]; if (e?.bond) act({ type: 'bond', actor: e.id, to: null }); };
 $('dm-fly').onclick = () => { const e = S.entities[selId]; if (e) act({ type: 'setSpeed', actor: e.id, mode: 'fly', feet: e.speeds?.fly ? 0 : 60 }); };
@@ -4667,7 +4678,7 @@ const RP = initReactionPrompt({ act, state: () => shownState(S), isDM, undo: () 
   bring: (id, px) => { rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // #1824: on a phone the creature a question speaks of is brought into the map above its card
   hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });       // #1824: a toast left from the aim does not stand over a question; #2026: `undo` is the desk bar's Undo, the one control left while a question waits
 // The card for typed dice (dicein.js; outside dice, stage O3): beside the reaction card, which leaves a question for dice alone.
-const DI = initDiceIn({ act, state: () => shownState(S), isDM, solo: () => !!T?.solo, deskForm, links: () => window.hextable?.links, undo: () => T?.undo?.(), told: (words) => toast(words, true, 6000),
+const DI = initDiceIn({ act, state: () => shownState(S), isDM, solo: () => !!T?.solo, deskForm, refolded: () => refresh(), links: () => window.hextable?.links, undo: () => T?.undo?.(), told: (words) => toast(words, true, 6000),
   against: (id) => (S?.entities[id] ? { name: shownName(S, S.entities[id]), ac: acShown(S, S.entities[id], isDM()).ac } : null),
   name: (id) => (S?.entities[id] ? shownName(S, S.entities[id]) : undefined), line: (ev) => describe(ev)?.[0],
   bring: (id, px) => { if (innerWidth > 600 && id) return; rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // on a phone the creature the roll is about is brought into the map above the card; a desk's card stands aside
