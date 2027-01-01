@@ -65,6 +65,15 @@ test("a shop shown to a player reaches them through patches as view() has it; on
     for (const canary of ["SECRET-STALL", "CANARY", "canary-orb", "port-goods"]) assert.ok(!all.includes(canary), `${who} was sent "${canary}"`);
   }
   assert.ok(!JSON.stringify(sam.raw).includes("Outfitter"), "Sam was never sent the store shown to Pat");
+  // Changing coins (#2417): the DM's goes out as a patch; a player's names the shop as `buy` does, and one with no shop is refused.
+  pat.say({ t: "act", action: { type: "exchange", actor: "fighter", fewest: true } });
+  assert.equal(pat.last("error").error, "No such shop.");
+  pat.say({ t: "act", action: { type: "exchange", actor: "fighter", fewest: true, shop: "sh1" } });
+  assert.equal(pat.last("error").error, "The Outfitter has no place on this map.");
+  act({ type: "give", actor: "fighter", coins: { gp: 20 } });
+  act({ type: "exchange", actor: "fighter", from: "gp", n: 20, to: "pp" });
+  assert.equal(pat.receiver.state.entities.fighter.coins.pp, 2);
+  check();
   act({ type: "showShop", shop: "s2", to: "none" });
   check();
   assert.deepEqual(pat.receiver.state.shops, []);

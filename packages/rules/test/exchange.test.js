@@ -58,7 +58,7 @@ test("no kind passes the most a purse holds", () => {
 
 test("the fewest coins: platinum, gold, silver, copper; refused when it already is", () => {
   assert.deepEqual(fewest({ gp: 57, sp: 12 }), { ok: true, taken: { sp: 10, gp: 49 }, given: { pp: 5 }, purse: { sp: 2, gp: 8, pp: 5 } });
-  assert.deepEqual(fewest({ ep: 3 }).purse, { sp: 5, gp: 1 });
+  assert.deepEqual(fewest({ ep: 4 }), { ok: true, taken: { ep: 4 }, given: { gp: 2 }, purse: { gp: 2 } });
   assert.equal(fewest({ ep: 1 }).error, "These are already the fewest coins.", "one electrum is fewer coins than five silver");
   assert.equal(fewest({ pp: 5, gp: 7 }).error, "These are already the fewest coins.");
   assert.equal(fewest({}).error, "There are no coins to change.");
