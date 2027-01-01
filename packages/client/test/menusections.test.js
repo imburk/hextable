@@ -44,7 +44,7 @@ test('a rule of the table is on Table rules, Undo and the pace are one screen, a
   const screen = (k) => { const a = dm.indexOf(`id="dm-sec-${k}"`), b = dm.indexOf('<div class="sec-screen"', a + 1); return dm.slice(a, b < 0 ? undefined : b); };
   for (const id of ['dm-dice-throw', 'dm-conclusion', 'dm-xpshare', 'dm-engage', 'dm-cover', 'dm-climb', 'dm-square']) assert.ok(screen('rules').includes(`id="${id}"`), `#${id} is a table rule`);
   for (const id of ['dm-undo', 'dm-redo', 'dm-pace']) assert.ok(screen('fight').includes(`id="${id}"`), `#${id} is on Undo and the pace`);
-  for (const id of ['dm-start', 'dm-end', 'dm-auto']) assert.ok(dm.indexOf(`id="${id}"`) < dm.indexOf('id="dm-waiting-ul"'), `#${id} is at the top of DM tools`);
+  for (const id of ['dm-start', 'dm-end', 'dm-auto']) assert.ok(dm.indexOf(`id="${id}"`) > dm.indexOf('id="dm-waiting-ul"') && dm.indexOf(`id="${id}"`) < dm.indexOf('id="dm-quick"'), `#${id} heads DM tools, under what waits`);
   for (const id of ['dm-spawn', 'dm-place', 'dm-chars', 'dm-qe']) assert.ok(screen('creatures').includes(`id="${id}"`), `#${id} is about creatures`);
   for (const id of ['dm-edit', 'dm-sight', 'dm-ambient', 'dm-places']) assert.ok(screen('map').includes(`id="${id}"`), `#${id} is about the map`);
 });
