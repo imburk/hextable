@@ -2452,3 +2452,9 @@ Revivify, Raise Dead, Resurrection and True Resurrection are aimed at the dead (
 
 - The DM's review of an arriving character whose name a hero here has offers another, filled in ("Brenna 2"). The DM may change it, or clear it to keep the same. Once the hero is in, the DM's page sends `setSheet` with the new name: a hero's name is on its sheet.
 - It is a second step: one Undo takes back the name, a second the arrival. The player's outcome card still says the name in the file. Not kept if the DM's page is loaded again between Accept and the hero's arrival.
+
+## Build notes: starting a fight from DM tools (#2419)
+
+- "Call for initiative…" and "End the fight" head DM tools, with "Run monsters automatically"; "Undo and the pace" holds the rest of
+  what was "Undo and the fight" (`menu.md`, "Build notes: the phone's drawers").
+- "What can be done" on the rewards card is drawn as the other rows that open: a box with a chevron.
