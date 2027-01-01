@@ -211,10 +211,17 @@ export function concludeFight(s, ev, result, enc, who, land = null) {
   const c = { id: enc.id, fight: enc.id, result, rounds: enc.round, where: enc.where ?? null, foes, party,
     xp: { base: 0, bonus: [], per: {}, fixed: [] }, loot: [], next: 1, published: false };
   share(s, c);
+  // A foe the party knows nothing of is marked now (publishing reads it afresh): it must not make players' wait line show (#2443).
+  for (const f of c.foes) if (s.entities[f.id] ? unknown(s, s.entities[f.id]) : !f.gone) f.seen = false;
   s.conclusion = c;
   ev.push({ type: 'conclusionReady', fight: c.fight });
   if (mode === 'auto') publish(s, ev, land);
 }
+
+// Whether pending rewards hold nothing yet (a fight the DM ended with nothing defeated, #2443): no line stands over the map for
+// them. The DM can still open the card from the DM tab and add to it. `foes`: which foes count toward it.
+export const nothingToGive = (c, foes = c.foes) => !foes.some((f) => f.counts) && !c.loot.length && !c.xp.bonus.length
+  && !c.xp.fixed.some((id) => c.xp.per[id] > 0);
 
 // Publish: shares into `xp`, assigned loot into `gear`, the record into the timeline.
 // A loot line that names a magic item of the pack (`item`) lands on a built character's sheet as that item, through
@@ -482,7 +489,7 @@ export function rewardActions(fail, land = null) {
 // or a foe they did not know of. `name` gives the name players know a creature by.
 export function playerConclusion(c, name = (f) => f.name) {
   if (!c) return null;
-  if (!c.published) return { id: c.id, fight: c.fight, pending: true };
+  if (!c.published) return { id: c.id, fight: c.fight, pending: true, ...(nothingToGive(c, c.foes.filter((f) => f.seen !== false)) ? { empty: true } : {}) };
   return {
     id: c.id, fight: c.fight, result: c.result, rounds: c.rounds, where: c.where, published: true,
     foes: c.foes.filter((f) => f.seen).map((f) => ({ id: f.id, name: name(f), counts: f.counts })),

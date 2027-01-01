@@ -7,7 +7,7 @@ import { apply, up } from "../src/engine.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { migrate, VERSION } from "../src/migrate.js";
 import { parseCoins } from "../src/market.js";
-import { foeCarry, levelForXp, lootPlan, readLoot, specName, xpFor } from "../src/rewards.js";
+import { foeCarry, levelForXp, lootPlan, nothingToGive, readLoot, specName, xpFor } from "../src/rewards.js";
 import { newGame } from "../src/scenario.js";
 import { diff, snapshot } from "../src/patch.js";
 import { playerView, view, viewEvents } from "../src/view.js";
@@ -562,4 +562,20 @@ test("an empty loot line is told what is missing, and nothing changes (#2389)", 
     assert.equal(r.error, "Type what was found first.", JSON.stringify(name));
     assert.equal(JSON.stringify(s.conclusion), before);
   }
+});
+
+test("rewards with nothing in them are marked empty for players, until the DM adds something (#2443)", () => {
+  const s = newGame(5);
+  ok(apply(s, { type: "startEncounter", center: s.entities.m1.pos, radius: 30 }, DM));
+  ok(apply(s, { type: "endEncounter" }, DM));
+  assert.equal(nothingToGive(s.conclusion), true);
+  assert.equal(playerView(s).conclusion.empty, true);
+  ok(apply(s, { type: "conclusion", edit: { bonus: [{ amount: 50, reason: "Talked them down" }] } }, DM));
+  assert.equal(nothingToGive(s.conclusion), false);
+  assert.equal(playerView(s).conclusion.empty, undefined);
+  // A foe down that the party never knew of does not show the line: players are told what they would be without it.
+  const f = s.conclusion.foes[0];
+  ok(apply(s, { type: "conclusion", edit: { bonus: [], foes: { [f.id]: true } } }, DM));
+  s.conclusion.foes[0].seen = false;
+  assert.equal(playerView(s).conclusion.empty, true);
 });

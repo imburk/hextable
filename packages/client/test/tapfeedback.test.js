@@ -160,6 +160,7 @@ test('a player waits under the rewards line only while no fight runs', () => {
 });
 test('the DM never has the line, and a settled conclusion has none', () => {
   assert.equal(waitShown(pending(), true), false);
+  assert.equal(waitShown(pending({ conclusion: { pending: true, empty: true } }), false), false, 'nothing to give yet: no line (#2443)');
   assert.equal(waitShown({ conclusion: { pending: false }, entities: {} }, false), false);
   assert.equal(waitShown({ entities: {} }, false), false);
   assert.equal(waitShown(null, false), false);
