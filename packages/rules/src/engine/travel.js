@@ -318,16 +318,17 @@ function answerStale(s, id, rec, answer, plan, ev) {
 // changes. `a` is the action, for its `map` and `stale`. `portal`: an arrival by a portal or spell (W8), see below.
 // `road`: onto the road of a journey (engine/journeys.js); nobody "arrives" there, so no such event is told. The road itself is never parked: everyone of the party goes on from it together, and who else is there is
 // left behind, with the DM told.
+// `along`: creatures that go too but are not set down here (the foes of a fight, `takeOf`): they leave with the movers, their lasting effects with them, and the caller sets them down (`placeFoes`).
 // `at`: a spot of the map to arrive at instead of an entry (a sanctuary). `leaving`: they teleport away (engine/teleports.js) out of a fight none of the party stays in, or off a journey they are all on: either ends as they go.
 // `wayside`: off the road to a fight on the way, or back from it (journeys.js): the journey is still under way. `drop`: the place they leave is a site made for a fight, thrown away with whatever is left there, unless someone of the party stays.
-export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = false, road = false, wayside = false, drop = false, named = null, at = null, leaving = false, ctx = null }) {
+export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = false, road = false, wayside = false, drop = false, named = null, at = null, leaving = false, ctx = null, along = [] }) {
   leaving || noFight(s);
   !s.journey || wayside || leaving || fail(JOURNEY_ON);
   const node = road ? nodeOf(s, to) : nodeNamed(s, to), name = placeName(s, to), from = s.place ?? null;
   to !== from || fail(`The table is already at ${name}.`);
-  const going = movers(s.entities, ids);
+  const going = movers(s.entities, ids), taken = new Set(along.map((e) => e.id)), leaves = taken.size ? new Set([...going, ...taken]) : going;
   if (from === null) partyIn(s.entities).every((x) => going.has(x)) || fail('The map in play is not a place of the world: the whole party goes together. Add it as a place first (nodeAdd with here) to leave someone there.');
-  const t = targetOf(s, to, node, a), lone = from === ROAD ? Object.values(s.entities).filter((e) => !going.has(e.id) && !e.dead).map((e) => e.name) : [];
+  const t = targetOf(s, to, node, a), lone = from === ROAD ? Object.values(s.entities).filter((e) => !leaves.has(e.id) && !e.dead).map((e) => e.name) : [];
   from !== ROAD || partyIn(s.entities).every((x) => going.has(x)) || fail('The party is on the road: everyone goes on together.');
   // A creature that arrives by a portal or a spell the DM was not at the table for (the `travel` step, W8) goes in with the
   // place kept as left, the mark cleared and the DM told: the engine may not choose to reset for them.
@@ -346,7 +347,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   const hid = order.some((e) => e.side === 'party') ? there.filter((e) => !e.dead && unknownThere(s, plan ? null : t.rec, plan ? plan.map : theirMap, e)) : [];
   const spots = spotsFor(plan ? plan.map : theirMap, order, entry, there.filter((e) => !hid.includes(e)), battle ? at : null);
   const shared = hid.filter((e) => spots.some((p) => key(p) === key(e.pos))).map((e) => e.name);
-  const stays = new Set(Object.keys(s.entities).filter((x) => !going.has(x)));
+  const stays = new Set(Object.keys(s.entities).filter((x) => !leaves.has(x)));
   const dropping = drop && ![...stays].some((x) => s.entities[x].side === 'party');
   const parking = from !== null && from !== ROAD && !dropping && (!s.map.holding || stays.size > 0 || !!s.scene);
   capCheck(s, { parkingFrom: parking && !s.map.holding, unparking: battleRecord(t.rec) && !crossedRecord(t.rec), adding: false });   // the place arrived at is in play, not parked
@@ -357,7 +358,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   const thrown = from === null ? Object.keys(s.entities).filter((x) => !going.has(x)) : [];
   for (const x of thrown) LEAVING.add(x);
   let out;
-  try { out = split(s, going, ev); } finally { for (const x of thrown) LEAVING.delete(x); }
+  try { out = split(s, leaves, ev); } finally { for (const x of thrown) LEAVING.delete(x); }
   if (from === null) {
     // a map that is not a place of the world is thrown away, as `loadMap` does (the creatures of the old place stay
     // behind with it, and so do its lasting effects).
@@ -735,7 +736,7 @@ export function chosenMap(s, a, choices) {
   return a.map ?? fail('Choose a map to fight on: one bound to the spot, a stock map, or one drawn now.');
 }
 // Makes the site and sets `ids` down on it, at its `near` entry unless `entry` names another. Returns its id.
-export function intoSite(s, { doc, name, parent, pin, ids, entry }, ev, wayside = false) {
+export function intoSite(s, { doc, name, parent, pin, ids, entry, along }, ev, wayside = false) {
   Object.keys(s.world?.nodes ?? {}).length < TRAVEL_LIMITS.nodes || fail(`A world has at most ${TRAVEL_LIMITS.nodes} places.`);
   const up = parent !== null && depthOf(s, parent) + 1 <= TRAVEL_LIMITS.depth ? parent : null;
   up !== null || wayside || fail(`Places nest ${TRAVEL_LIMITS.depth} deep at most.`);
@@ -744,7 +745,7 @@ export function intoSite(s, { doc, name, parent, pin, ids, entry }, ev, wayside 
   map.name = name;
   const at = entry ?? (map.entries ?? []).find((en) => en.kind === 'near')?.id ?? null;
   s.world.nodes[id] = { id, kind: 'map', name, ...(up !== null ? { parent: up } : {}), added: true, site: true, ...(pin ? { pin } : {}) };
-  arrive(s, { map }, ev, { to: id, ids, entry: at, wayside });
+  arrive(s, { map }, ev, { to: id, ids, entry: at, wayside, along });
   if (own(s.world.came, id)) delete s.world.came[id];        // which end of the map they were set down at is nobody's to know but the DM's
   return id;
 }
@@ -764,8 +765,8 @@ export function keepSite(s, node) {
   }
   delete node.site; delete node.pin;
 }
-// `nodeAdd { node: { site: true, name? }, bound? | stock? | map?, who?, entry?, foes?, hidden?, start? }`: "Fight here". The group (the party, or `who`) goes from the navigation map or scene in play into a site made at its pin; the
-// foes, if any are named, are set down at its far end.
+// `nodeAdd { node: { site: true, name? }, bound? | stock? | map?, who?, entry?, foes?, take?, hidden?, start? }`: "Fight here". The group (the party, or `who`) goes from the navigation map or scene in play into a site made at its pin; the
+// foes, if any are named, and those the DM takes along (`take`), are set down at its far end.
 function siteAdd(s, a, ev) {
   const n = a.node;
   noFight(s);
@@ -779,10 +780,11 @@ function siteAdd(s, a, ev) {
   pins.size === 1 || fail('They stand at different pins: name who fights, one group at a time.');
   const pin = [...pins][0], p = (here.pins ?? []).find((x) => x.id === pin) ?? null;
   const name = siteName(n.name, p?.name ?? here.name ?? 'The place'), foes = foesOf(s, a);
+  const taken = takeOf(s, a, goingWith(s.entities, ids).ids ?? new Set(ids));
   const doc = chosenMap(s, a, fightChoices(s, ids));
-  const id = intoSite(s, { doc, name, parent: s.place, pin, ids, entry: a.entry }, ev);
+  const id = intoSite(s, { doc, name, parent: s.place, pin, ids, entry: a.entry, along: taken }, ev);
   ev.push({ type: 'nodeAdded', node: id, name, kind: 'map', site: true });
-  if (foes.list.length) placeFoes(s, foes, null, ev);
+  if (foes.list.length || taken.length) placeFoes(s, foes, null, ev, taken);
 }
 export function siteName(given, otherwise) {
   if (given === undefined) return String(otherwise).slice(0, TRAVEL_LIMITS.name);
@@ -815,9 +817,35 @@ export function foesOf(s, a, given = null) {
   }
   return { list, hidden: a.hidden === true, start: a.start !== false && a.hidden !== true, close: a.close === true };
 }
+// `take: [ids]`: creatures not of the party that stand on the place in play, brought along to the fight as they are (id, name, Hit Points, conditions, hidden or not), with whoever goes with them (a mount, its rider, a
+// companion). `going`: the ids of the party's group. Checked before anything is changed; returns the creatures.
+export function takeOf(s, a, going) {
+  const list = a.take ?? [];
+  (Array.isArray(list) && list.length <= 500 && list.every((id) => typeof id === 'string')) || fail('"take" is a list of creatures.');
+  new Set(list).size === list.length || fail('Name each creature once.');
+  const other = (id) => {
+    const e = s.entities[id];
+    e.side !== 'party' || fail(`${e.name} is of the party: only others are taken along.`);
+    !going.has(id) || fail(`${e.name} goes with the party already.`);
+  };
+  for (const id of list) {
+    if (!own(s.entities, id)) {
+      const away = Object.values(s.parked ?? {}).find((r) => own(r.entities, id));
+      fail(away ? `${away.entities[id].name} does not stand here: only a creature of this place can be taken along.` : 'No such creature.');
+    }
+    other(id);
+    !s.entities[id].dead || fail(`${s.entities[id].name} is dead: it stays where it lies.`);
+  }
+  if (!list.length) return [];
+  const g = goingWith(s.entities, list);
+  g.ids || fail(g.problem);
+  for (const id of g.ids) other(id);
+  g.ids.size <= MOST_FOES || fail(`A fight is given at most ${MOST_FOES} foes at once: take fewer along.`);
+  return [...g.ids].map((id) => s.entities[id]);
+}
 // Sets foes down: `distance` ({ feet, dice }) from the first of the party in the marching order, on the line to the map's far end, at the nearest places that fit; at the far end where there is no distance, or the map is too
 // small for it (the DM is told). With `close` the distance is CLOSE_FEET at most, and the arena keeps its usual size. Then their rooms are shown and the fight starts, unless they are hidden or `start` is false.
-export function placeFoes(s, { list, hidden, start, close }, distance, ev) {
+export function placeFoes(s, { list, hidden, start, close }, distance, ev, taken = []) {
   if (close && !(distance?.feet <= CLOSE_FEET)) distance = { feet: CLOSE_FEET };
   const G = gridOf(s.map), party = Object.values(s.entities).filter((e) => e.side === 'party' && !e.dead);
   party.length || fail('Nobody of the party is there.');
@@ -830,29 +858,56 @@ export function placeFoes(s, { list, hidden, start, close }, distance, ev) {
   const spots = G.range(at, 12).map((h) => ({ q: h.q, r: h.r, z: from.z, n: G.dist(h, at), off: off(h) })).sort((x, y) => x.n - y.n || x.off - y.off || x.q - y.q || x.r - y.r);
   // As many as a fight is given (MOST_FOES) and the map has room for: a table's row may ask for more (its counts are the pack's, or dice), and then the DM is told who is left out.
   const placed = [], left = [];
-  for (const f of list) {
-    const tpl = MONSTERS[f.monster], count = Math.max(1, typeof f.count === 'string' ? roll(s, f.count).total : f.count ?? 1);
-    let n = 0;
-    for (; n < count && placed.length < MOST_FOES; n++) {
-      let pos = null;
-      for (const c of spots) { try { pos = placeCreature(s, { size: tpl.size }, { q: c.q, r: c.r, z: c.z }); break; } catch (err) { if (!(err instanceof RuleError)) throw err; } }
-      if (!pos) break;
-      const k = Object.values(s.entities).filter((o) => o.tpl === f.monster).length + 1;
-      placed.push(putCreature(s, f.monster, tpl, pos, { name: `${tpl.name} ${k}`, hidden }, ev));
+  const spotFor = (body) => {
+    for (const c of spots) { try { return placeCreature(s, body, { q: c.q, r: c.r, z: c.z }); } catch (err) { if (!(err instanceof RuleError)) throw err; } }
+    return null;
+  };
+  // Those taken along come as they are; a rider takes no cell of its own, as in `spotsFor`. What is nobody's to see is set down after all that is seen, so that it moves no visible foe's place and gives no name a number.
+  const mountOf = (e) => taken.find((m) => m.id === e.riding?.on && m.rider === e.id) ?? null;
+  const riderOf = (m) => taken.find((e) => mountOf(e) === m) ?? null;
+  const units = taken.filter((e) => !mountOf(e)).map((m) => [m, ...(riderOf(m) ? [riderOf(m)] : [])]);
+  const bring = (unseen) => {
+    for (const unit of units.filter((u) => u.every((e) => e.hidden) === unseen)) {
+      const pos = spotFor(unit[0]) ?? fail(`There is no room on this map for ${unit[0].name}: choose another, or leave it where it is.`);
+      for (const e of unit) { e.pos = { ...pos }; s.entities[e.id] = e; setPin(s, e.id, null); placed.push(e); }
     }
-    if (n < count) left.push({ name: tpl.name, n: count - n, of: count });
-  }
+  };
+  const named = () => {
+    let made = 0;
+    for (const f of list) {
+      const tpl = MONSTERS[f.monster], count = Math.max(1, typeof f.count === 'string' ? roll(s, f.count).total : f.count ?? 1);
+      let n = 0;
+      for (; n < count && made < MOST_FOES - taken.length; n++, made++) {
+        const pos = spotFor({ size: tpl.size });
+        if (!pos) break;
+        let k = Object.values(s.entities).filter((o) => o.tpl === f.monster).length + 1;
+        while (taken.length && Object.values(s.entities).some((o) => o.name === `${tpl.name} ${k}`)) k++;      // one taken along keeps its name
+        placed.push(putCreature(s, f.monster, tpl, pos, { name: `${tpl.name} ${k}`, hidden }, ev));
+      }
+      if (n < count) left.push({ name: tpl.name, n: count - n, of: count });
+    }
+  };
+  bring(false);
+  if (hidden) { bring(true); named(); } else { named(); bring(true); }
   placed.length || fail('There is no room on this map for any of the foes: choose another.');
   if (left.length) ev.push({ type: 'manual', actor: null, name: 'Foes left out', partial: true, text: `${left.reduce((t, x) => t + x.n, 0)} of the foes were not set down: ${left.map((x) => `${x.name}, ${x.n} of ${x.of}`).join('; ')}. A fight is given at most ${MOST_FOES} foes at once, and no more than the map has room for. Add the rest as you like.` });
   const ids = placed.map((e) => e.id);
   ev.push({ type: 'foesPlaced', ids, ...(distance ? { feet: distance.feet, ...(distance.dice ? { dice: distance.dice } : {}) } : {}), far: !distance || !!small });
   if (small) ev.push({ type: 'manual', actor: null, name: 'Encounter distance', partial: true, text: `The foes are met ${distance.feet} feet away, and this map is not that long: they stand at its far end, ${full * (s.map.cellFeet ?? 5)} feet away.` });
-  if (hidden) return ids;
-  for (const e of placed) { const sf = under(s.map, e.pos), r = sf ? regionAt(s.map, sf.level.id, e.pos) : null; if (r && !r.revealed) revealRegion(s, r, ev); }
+  // Nothing is shown, and no fight starts, for the sake of what nobody sees: not a room, not the arena's middle or size.
+  const seen = placed.filter((e) => !e.hidden);
+  if (!seen.length) {
+    if (start && !list.length) ev.push({ type: 'manual', actor: null, name: 'Initiative', partial: true, text: 'No fight has started: all the foes here are hidden. Show one, or call for initiative when you mean to.' });
+    return ids;
+  }
+  for (const e of seen) { const sf = under(s.map, e.pos), r = sf ? regionAt(s.map, sf.level.id, e.pos) : null; if (r && !r.revealed) revealRegion(s, r, ev); }
   lookAround(s, ev);
   if (start) {
-    const a = G.toWorld(from), b = G.toWorld(placed[0].pos), center = G.fromWorld((a.x + b.x) / 2, (a.z + b.z) / 2);
-    startEncounter(s, { q: center.q, r: center.r }, ev, Math.min(100, Math.max(close ? ARENA_RADIUS : 4, ...[...party, ...placed].map((e) => G.dist(center, e.pos) + 1))), null, { dm: true });
+    const a = G.toWorld(from), b = G.toWorld(seen[0].pos), center = G.fromWorld((a.x + b.x) / 2, (a.z + b.z) / 2);
+    // A hidden one taken along is left out of this fight, as whatever a staged fight leaves out is (`only`, #2078): a fight that holds it would show it.
+    const lurking = placed.filter((e) => e.hidden);
+    startEncounter(s, { q: center.q, r: center.r }, ev, Math.min(100, Math.max(close ? ARENA_RADIUS : 4, ...[...party, ...seen].map((e) => G.dist(center, e.pos) + 1))), null, { dm: true, ...(lurking.length ? { only: (e) => !lurking.includes(e) } : {}) });
+    if (lurking.length) ev.push({ type: 'manual', actor: null, name: 'Initiative', partial: true, text: `Still hidden and out of this fight: ${lurking.map((e) => e.name).join(', ')}. Show ${lurking.length === 1 ? 'it' : 'them'} when you choose, then bring ${lurking.length === 1 ? 'it' : 'them'} in.` });
   }
   return ids;
 }
