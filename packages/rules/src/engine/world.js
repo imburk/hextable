@@ -1454,6 +1454,12 @@ export const contentName = (x) => (x.item !== undefined ? itemName(CONTENT.items
 // The open pile in this cell of this level, or with `by` the one that creature dropped there unseen, if there is one.
 export const pileAt = (s, level, h, by = null) => s.map.objects.find((o) => isPile(o) && o.level === level && o.at.q === h.q && o.at.r === h.r && (o.by ?? null) === by) ?? null;
 
+// Why `body` cannot be put at `to`, where another creature overlaps it: a body of more than one cell, tapped on a cell nobody stands in, is told it is its size (the cell looks empty).
+export function takenWords(s, body, to, G, ignore = null) {
+  const big = shapeOf(body, G).length > 1 && !living(s).some((o) => o.id !== body.id && !(ignore && ignore(o)) && overlapAt(o, o.pos, { size: 'medium' }, to, G));
+  return big ? `${body.name ?? 'It'} is ${body.size[0].toUpperCase()}${body.size.slice(1)} and does not fit there: it would overlap another creature.` : `That ${G.word.one} is occupied.`;
+}
+
 // ---------- adding a creature to the map (the DM's spawn, the summon step: docs/specs/companions.md, Decision 2) ----------
 // Where a new creature with this body (`{ size }`) can stand when it is put at `at`: the floor in that column
 // (as `spawn` has always taken it), or, with `air` and a height in `at.z`, exactly there in the air (a flyer).
@@ -1472,7 +1478,7 @@ export function placeCreature(s, body, at, { air = false, ignore = null } = {}) 
     (to && TILES[ground(s.map, to).tile.t].cost < Infinity && !!airspace(s.map, to, undefined, sizeOf(body).height, overFor(s, body, to))) || fail("A creature can't stand there.");
     fitsOn(s.map, body, to, B) || fail(`There isn't room for something ${body.size} there.`);
   }
-  !living(s).some((o) => !(ignore && ignore(o)) && overlapAt(o, o.pos, body, to, G)) || fail(`That ${G.word.one} is occupied.`);
+  !living(s).some((o) => !(ignore && ignore(o)) && overlapAt(o, o.pos, body, to, G)) || fail(takenWords(s, body, to, G, ignore));
   return to;
 }
 // The nearest place to `at` where `body` fits and nobody stands (the first found on each ring, out to 6), or
