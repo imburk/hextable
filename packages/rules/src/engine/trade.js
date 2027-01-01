@@ -17,9 +17,9 @@ import { spellItems } from '../content/srd52/spell-items.js';
 import { itemName } from '../derive.js';
 import { gearNamed, plainName, writePriced } from '../gearnames.js';
 import { shownTo } from '../handouts.js';
-import { SHOP_MOST, newShop } from '../shopids.js';
+import { SHOP_MOST, newShop, realShop } from '../shopids.js';
 import { inArea } from '../space.js';
-import { basePrice, buysOf, change, cleanPurse, COINS, findLine, formatCoins, formatCp, gearThing, haggle, haggleDc, haggleOf, kindOf, lintMarket, listPrice,
+import { basePrice, buysOf, change, cleanPurse, COINS, exchange as exchangeCoins, fewest as fewestCoins, findLine, formatCoins, formatCp, gearThing, haggle, haggleDc, haggleOf, kindOf, lintMarket, listPrice,
   migrateMarket, parsePrice, pay, purseCp, sellOffer, settle } from '../market.js';
 import { pricedInGear } from '../materials.js';
 import { numberPackage } from '../rewards.js';
@@ -804,6 +804,18 @@ export const handlers = {
     // How many of it are still carried (`left`, as characters.js says it; none, no key), so "no longer has" is said only for the last one (#2105).
     const kept = c.x ? null : c.rest ? c.count - qty : (me.gear ?? []).filter(named).length;
     ev.push({ type: 'gear', id: me.id, item: c.name, ...(c.x ? { key: c.key, pack: c.x.item } : {}), why: 'sell', taken: true, ...(c.x ? leftOnSheet(me, CONTENT.items[c.x.item], c.name) : kept ? { left: kept } : {}) });
+  },
+  // { type: 'exchange', actor, from, n, to, shop? } or { type: 'exchange', actor, fewest: true, shop? } (#2417): coins changed into other coins, the
+  // purse's value the same. A player's hero at a store, under `sell`'s checks; the DM anyone, anywhere, with no shop and in a fight too.
+  // A player names the shop by the number they were given (shopids.js).
+  exchange(s, a, ctx, ev) {
+    const shop = dm(ctx) && a.shop === undefined ? null : shopFor(s, dm(ctx) ? a.shop : realShop(s, a.shop), ctx, 'store'), e = ent(s, a.actor);
+    if (!dm(ctx)) { shopper(s, e, ctx); where(s, shop, e, ctx); }
+    if (a.fewest !== undefined) (a.fewest === true && a.from === undefined && a.to === undefined && a.n === undefined) || fail('Ask for the fewest coins, or name what to change, not both.');
+    const r = a.fewest ? fewestCoins(purseOf(e)) : exchangeCoins(purseOf(e), a.from, a.n, a.to);
+    r.ok || fail(r.error);
+    setPurse(e, r.purse);
+    ev.push({ type: 'coins', id: e.id, coins: { ...r.purse }, why: 'exchange', taken: r.taken, given: r.given });
   },
   // { type: 'take', actor, shop, line, qty? } or { type: 'take', actor, shop, coins }; the DM also { type: 'take', shop, split: [ids] } (Decision 7).
   take(s, a, ctx, ev) {

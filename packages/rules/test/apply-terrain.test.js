@@ -192,6 +192,7 @@ const SENSE2 = [
   { pre: store, a: { type: "buy", actor: "fighter", shop: "s1", line: "rope" } },
   { pre: (s) => { store(s); apply(s, { type: "buy", actor: "fighter", shop: "s1", line: "rope", split: true }, DM); }, a: { type: "chipIn", actor: "rogue", shop: "s1", joint: "j1", share: 10 } },
   { pre: (s) => { store(s); apply(s, { type: "give", actor: "fighter", item: "Rope" }, DM); }, a: { type: "sell", actor: "fighter", shop: "s1", item: "Rope" } },
+  { pre: (s) => apply(s, { type: "give", actor: "fighter", coins: { gp: 20 } }, DM), a: { type: "exchange", actor: "fighter", fewest: true } },
   { pre: (s) => apply(s, { type: "openShop", kind: "loot", name: "Box" }, DM), a: (s) => { apply(s, { type: "shopEdit", shop: "s1", coins: { gp: 4 } }, DM); return { type: "take", shop: "s1", split: ["fighter", "rogue"] }; } },
   // Adventure modules (stage A2): a module in the campaign (added as the table adds it, `server: true`), then an encounter staged, the party
   // taken to one of its maps (a new map put in whole, as loadMap does: COPY_ON_WRITE), an item edited and the module retired.
