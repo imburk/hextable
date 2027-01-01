@@ -31,9 +31,9 @@ test('a tool that asks for a tap puts the atlas away, brings it back, and says w
   assert.match(app, /if \(!AT\.callFight\(\)\) setMode\(\{ kind: 'encounter' \}\); else \{ atlasAway = null;/);
 });
 
-test('DM tools forgets its place in the list when it is left', () => {
+test('DM tools forgets its place in the list once the menu is shut', () => {
   const d = src('drawer.js');
-  assert.match(d, /if \(want !== 'dm'\) forgetDM\(\);/);
+  assert.doesNotMatch(d, /want !== 'dm'/, 'looking at another page of the open menu keeps the place, as on every page (#2021; smoke drawer)');
   assert.match(d, /scrolls\.set\(shownKey, scroller\(\)\.scrollTop\); forgetDM\(\); el\.hidden/);
   assert.match(d, /const forgetDM = \(\) => \{ for \(const k of scrolls\.keys\(\)\) if \(k\.startsWith\('dm\/'\)\) scrolls\.delete\(k\); \};/);
 });
