@@ -312,14 +312,15 @@ function relayLink(peer, msg) {
 // the DM is back they are sent a `link` "good". Relayed state only: no game state, save or journal.
 const AWAY_MS = /^\d+$/.test(process.env.DM_AWAY_MS ?? "") ? Number(process.env.DM_AWAY_MS) : 5000;
 const dmAway = new Map();                   // table code -> { from: the DM's id or "dm" (none seen since this server started), timer, told }
-const dmHere = (code) => [...(peers.get(code) ?? [])].some((p) => p.role === "dm");
+const dmHere = (code) => [...(peers.get(code) ?? [])].some((p) => p.role === "dm" && !p.silent);
 const waiting = (code) => [...(peers.get(code) ?? [])].filter((p) => p.approved && p.role !== "dm");
 const linkText = (from, state) => JSON.stringify({ t: "link", from, state });
+const tellAway = (code) => { const away = dmAway.get(code); away.told = true; for (const p of waiting(code)) p.send(linkText(away.from, "away")); };
 function dmLeft(code, from = "dm") {
   if (dmHere(code) || dmAway.has(code) || !waiting(code).length) return;
   const away = { from, told: false };
   dmAway.set(code, away);
-  away.timer = setTimeout(() => { away.told = true; for (const p of waiting(code)) p.send(linkText(away.from, "away")); }, AWAY_MS);
+  away.timer = setTimeout(() => tellAway(code), AWAY_MS);
   away.timer.unref();
 }
 function dmBack(code, from) {
@@ -327,6 +328,35 @@ function dmBack(code, from) {
   if (!away) return;
   clearTimeout(away.timer); dmAway.delete(code);
   if (away.told) for (const p of waiting(code)) p.send(linkText(from, "good"));
+}
+// A DM connection that says nothing (#2422): a phone that locks, or loses its network, often closes nothing. One from which nothing at all has
+// arrived for SILENT_MS no longer counts as here; with none left that counts the players are told at once (the wait above is long over), and the
+// first thing to arrive from it makes the DM here again. It is not closed, and its seat and powers do not change. A hidden tab's timers may run
+// once a minute, so a quiet connection is first sent a ping frame (at two thirds of the time), which the browser answers by itself, and is given
+// the last third to answer. One timer for the server; a table with no player waiting is passed over.
+const SILENT_MS = Number(/^\d+$/.test(process.env.DM_SILENT_MS ?? "") && process.env.DM_SILENT_MS) || 30_000;
+function hushed() {
+  const t = Date.now();
+  for (const [code, set] of peers) {
+    for (const p of set) {
+      if (p.role !== "dm" || p.silent || t - p.heard < (SILENT_MS * 2) / 3 || !waiting(code).length) continue;
+      if (!p.asked) { p.asked = t; p.ping(); continue; }
+      if (t - p.heard < SILENT_MS || t - p.asked < SILENT_MS / 3) continue;       // asked late (a player has only just sat down): it still gets its time to answer
+      p.silent = true;
+      if (dmHere(code)) continue;
+      if (!dmAway.has(code)) dmAway.set(code, { from: p.userId, told: false });
+      const away = dmAway.get(code);
+      clearTimeout(away.timer);
+      if (!away.told) tellAway(code);
+    }
+  }
+}
+setInterval(hushed, Math.ceil(SILENT_MS / 15)).unref();
+function heard(peer) {
+  peer.heard = Date.now(); peer.asked = 0;
+  if (!peer.silent) return;
+  peer.silent = false;
+  if (peer.role === "dm" && peer.code) dmBack(peer.code, peer.userId);
 }
 // A connection is no longer at table `code`: closed, or welcomed to another.
 function unseat(peer, code) {
@@ -464,7 +494,8 @@ server.on("upgrade", (req, socket) => {
   ws.onbacklog = (waiting, limit) => console.error(JSON.stringify({ event: "ws-backlog", at: new Date().toISOString(), table: peer.code, role: peer.role, waiting, limit }));
   let seat = null;                                         // this connection's seat, for `online`
   let wide = 0;                                            // a player's larger frame while their table takes offered characters (tables.js)
-  const peer = { send: (text) => ws.send(text), code: null, role: null, userId: null, approved: false, report: null, at: 0 };
+  const peer = { send: (text) => ws.send(text), ping: () => ws.ping(), code: null, role: null, userId: null, approved: false, report: null, at: 0, heard: Date.now(), asked: 0, silent: false };
+  ws.onheard = () => heard(peer);
   const session = tables.connect({
     addr,
     close() { try { ws.close(); } catch { /* already closed */ } },      // the table closes an old seat's socket (a reseat, a sign-out)
