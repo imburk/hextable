@@ -11,7 +11,7 @@ import { NIGHTS } from '../daylight.js';
 import { copyPacks, packsProblem } from '../content/packs.js';
 import { lintMap, mapDeltaShape, migrateMap } from '../map.js';
 import { waterChange } from '../tides.js';
-import { arrivalSpots, marchOrder, setPin, isFolded, moduleOfId, PREPARED, unfold } from '../places.js';
+import { arrivalSpots, marchOrder, nodeOf, pinOf, setPin, isFolded, moduleOfId, PREPARED, unfold } from '../places.js';
 import { JOURNEY_ON, loadNode, partyPlaces, placeIn, putCreature } from './travel.js';
 import { pruneKnowing } from './knowing.js';
 import { sweep } from './crossing.js';
@@ -298,6 +298,11 @@ export const handlers = {
     const at = placeCreature(s, { size: tpl.size }, a.at);
     const n = Object.values(s.entities).filter((o) => o.tpl === a.monster && (!block || o.name?.startsWith(`${tpl.name} `))).length + 1;      // a block's variants are counted apart
     const e = putCreature(s, a.monster, tpl, at, { name: named ? (a.unique ? freeName(s, named) : named) : `${tpl.name} ${n}`, type, hidden: !!a.hidden }, ev);
+    // On a navigation map it stands at the party's pin, where all of the party there stand at one (#2409); split, or at none, it has none.
+    if (s.map.holding && !s.journey && nodeOf(s, s.place)?.kind === 'nav') {
+      const pins = new Set(Object.values(s.entities).filter((o) => o.side === 'party' && o.id !== e.id).map((o) => pinOf(s, o.id)));
+      if (pins.size === 1) setPin(s, e.id, [...pins][0]);
+    }
     if (s.encounter?.arena[col(at)]) joinEncounter(s, e, ev);
   },
   // The DM gives a creature on the map another name. { type: 'rename', actor, name }. A player's character is not renamed here (its sheet has its name).
