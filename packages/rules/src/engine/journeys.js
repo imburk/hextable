@@ -75,7 +75,8 @@ function putPace(s) {
   if (have.length === on.length && on.every((e) => have.some((fx) => fx.source === e.id && fx.name === name))) return;      // as they were
   endPace(s);
   for (const e of on) {
-    const fx = startEffect(s, { name, source: e.id, conc: false, duration: 'until the journey ends' });
+    // An id of its own, not the counter's: put back after a fight, a counter's id would tell players how many effects hidden foes had (#2401).
+    const fx = startEffect(s, { id: `pace-${e.id}`, name, source: e.id, conc: false, duration: 'until the journey ends' });
     fx.journey = true;
     for (const [op, skill] of PACE_CHECKS[j.pace]) fx.parts.push({ target: e.id, modifier: { on: 'check', op, scope: { skill } } });
   }
