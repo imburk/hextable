@@ -51,6 +51,17 @@ async function pass(browser, url, label, opts) {
         await shot('1-card');
       });
 
+      await run.do('#2428: the sheet opened over the card closes it', async () => {
+        await page.evaluate(() => window.hextable.drawer.open('sheet'));
+        await wait(page, () => document.getElementById('use-card').hidden, null, 5000);
+        await closeMenu(page);
+        await viewStill(page);
+        await sleep(500);
+        const pt = await look(cells.a);
+        await tapAt(page, touch, pt.x, pt.y);
+        await wait(page, () => !document.getElementById('use-card').hidden);
+      });
+
       await run.do('one tap on Pull walks the hero beside the lever and pulls it: two taps in all, and the hero never stood on the lever', async () => {
         await press('#use-card [data-verb="pull"]');
         await wait(page, () => window.hextable.state.map.objects.find((o) => o.id === 'lev1').state === 'down', null, 15000);

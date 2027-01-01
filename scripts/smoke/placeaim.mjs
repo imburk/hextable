@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closePanels, panelTab, chip, tapDie } from './lib.mjs';
+import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closePanels, panelTab, chip, tapDie, viewStill } from './lib.mjs';
 
 // ---------- Dispel Magic aimed at a place (issue #1097, DEBT T139 (5)) ----------
 // A level 5 wizard in an open meadow with Fog Cloud and Dispel Magic. Fog Cloud is cast (through the engine) on a place near her; Dispel Magic is armed. A tap on an empty hex with no spell on it marks it and says so;
@@ -6,7 +6,40 @@ import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closePan
 // SMOKE_SHOTS saves screenshots.
 const SIZES = [['1280x800', { viewport: { width: 1280, height: 800 } }], ['390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]];
 
+// #2428: a floor arrow down to a floor none of which is in view (a small cellar far off) moves the view onto it.
+async function floorDown(browser, url, name, opts) {
+  await scenario(`a floor arrow down shows the floor at ${name}`, async (run) => {
+    const ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      await run.do('Place selected, then the arrow down: a cell of the cellar is on the screen', async () => {
+        await open(page, url); await playSolo(page);
+        await page.evaluate(async () => {
+          const top = {}, low = {};
+          for (let q = -6; q <= 6; q++) for (let r = -6; r <= 6; r++) top[`${q},${r}`] = { t: 'grass' };
+          for (let q = 40; q <= 42; q++) low[`${q},0`] = { t: 'grass' };
+          const { newMap } = await import('./shared/map.js');
+          await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'twofloors', name: 'Two floors', starts: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 0, r: 1 }, { q: -1, r: 1 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: top }, { id: 'cellar', name: 'Cellar', z: -20, tiles: low }] }) });
+        });
+        await wait(page, () => window.hextable.state.map.id === 'twofloors' && !window.hextable.timeline.busy());
+        await closePanels(page);
+        await page.evaluate(() => { window.hextable.select('fighter'); window.hextable.R.focus('fighter', true); document.getElementById('dm-place').click(); });
+        await wait(page, () => window.hextable.mode.kind === 'place');
+        await viewStill(page);
+        const seen = () => page.evaluate(() => [40, 41, 42].some((q) => { const p = window.hextable.R.screenOf({ q, r: 0, z: -20 }); return p && p.x > 0 && p.x < innerWidth && p.y > 0 && p.y < innerHeight; }));
+        if (await seen()) throw new Error('the cellar is in view before the arrow: the check proves nothing');
+        await page.locator('#hint-down').click();
+        await viewStill(page);
+        if (!(await seen())) throw new Error('none of the cellar is on the screen');
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/floordown-${opts.hasTouch ? 'phone' : 'desktop'}.png` });
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 export default async function placeaim(browser, url) {
+  for (const [name, opts] of SIZES) await floorDown(browser, url, name, opts);
   for (const [name, opts] of SIZES) {
     await scenario(`Dispel Magic at a place at ${name}`, async (run) => {
       const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);

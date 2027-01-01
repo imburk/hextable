@@ -454,8 +454,9 @@ async function tapAgain(browser, url, label, opts) {
           const n = await state(page, (S) => S.timeline.length);
           await tapGuarded(page, touch, foe);
           await sleep(700);
-          const say = await toastNow();
-          if (!/^.+ at .+: tap again to attack$/.test(say)) throw new Error(`the toast says "${say}"`);
+          const say = await page.evaluate(() => (document.getElementById('hint').hidden ? '' : document.getElementById('hint-text').textContent)), also = await toastNow();
+          if (!/^.+ at .+: tap again to attack$/.test(say)) throw new Error(`the hint bar says "${say}"`);
+          if (/tap again/i.test(also)) throw new Error(`it is said twice: the toast says "${also}"`);       // #2428
           if ((await attacks(n)) !== 0) throw new Error('the first tap attacked');
         });
         await run.do('the same foe tapped again attacks', async () => {

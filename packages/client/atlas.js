@@ -1005,7 +1005,7 @@ export function initAtlas({ state, isDM, act, busy = () => false, toast, transpo
   async function beginWith(picture, name, scale, across) {
     const both = [$('dm-atlas-begin'), $('dm-atlas-ready')];
     tell([]); for (const b of both) b.disabled = true;
-    try { const f = await picture(); begin = true; await addMap(f, name, scale, null, across); } catch (err) { begin = false; tell([err.message]); } finally { for (const b of both) b.disabled = false; }
+    try { const f = await picture(); begin = true; await addMap(f, name, scale, null, across); closeMenu(); } catch (err) { begin = false; tell([err.message]); } finally { for (const b of both) b.disabled = false; }
   }
   $('dm-atlas-begin').onclick = () => $('dm-atlas-picture').click();
   $('dm-atlas-picture').onchange = (ev) => { const f = ev.target.files[0]; ev.target.value = ''; if (f) beginWith(() => f, cap(mapName(f)), 'world'); };
