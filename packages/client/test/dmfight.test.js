@@ -28,7 +28,8 @@ test('the button is the player\'s own tap, never for a hero a connected player p
   assert.match(src, /tapFoe\(o\.e, o\.f, fingerNow\(\) \? 'touch' : 'mouse', asked, true\);/);
   assert.match(src, /\(playedByOther\(e\) && playerHere\(e\.id\)\)/);
   assert.match(src, /const o = dmOffer\(\); if \(!o \|\| o\.why \|\| skipping\(\)\) return;/);
-  assert.match(src, /!isDM\(\) \|\| T\.solo \|\| T\.readOnly/);
+  assert.match(src, /!isDM\(\) \|\| T\.readOnly/);
+  assert.match(src, /e\.side === 'party' \? !T\.solo && /);       // #2418: a solo table's own heroes are still tapped as ever; a foe run by hand is offered there too
 });
 
 test('a fight\'s opening look: the creature up, then the rest of the order nearest first, without the dead and the hidden', () => {

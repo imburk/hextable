@@ -43,3 +43,8 @@ test('a player\'s transport keeps one word of the DM, and a new welcome lets it 
   assert.match(t, /if \(msg\.role !== 'dm'\) \{ t\.links\.clear\(\); t\.dmAway = false;/);
   assert.match(a, /dmAway: \(\) => !isDM\(\) && !!T\?\.dmAway/);
 });
+test('#2418: the DM is offered the attack of any creature they run, a foe by hand among them, and is not told to move another on that turn', () => {
+  const a = src('app.js');
+  assert.match(a, /const runs = !!e && \(e\.kind === 'pc' && e\.side === 'party' \? !T\.solo && !\(playedByOther\(e\) && playerHere\(e\.id\)\) : turnMine\(S, turnWho\(\)\)\);/);
+  assert.match(a, /mine\(tapped\) && !notUp \? gridWords\(' Tap a hex to move\.'/);
+});

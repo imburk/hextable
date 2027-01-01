@@ -615,11 +615,13 @@ function tapFoe(e, tapped, pointer, asked, button = false) {
 // what the hero's own player's tap would do (`tapFoe`), greyed with the reason where it cannot be done. After a first press that asked (a touch screen) the hero is selected and the button still stands.
 let dmStrikeShown = false;
 function dmOffer() {
-  if (!S?.encounter || S.encounter.between || !T || !isDM() || T.solo || T.readOnly || ED.on || mode !== MOVE) return null;
+  if (!S?.encounter || S.encounter.between || !T || !isDM() || T.readOnly || ED.on || mode !== MOVE) return null;
   const e = S.entities[current(S)], f = e && S.entities[moveAsk?.button && selId === e.id ? moveAsk.foe : selId];
-  if (!e || e.kind !== 'pc' || e.side !== 'party' || !e.pos || !up(e) || (playedByOther(e) && playerHere(e.id)) || !f?.pos || !tapsAt(e, f) || !ofThisFight(S, f.id)) return null;
+  // #2249: a hero nobody at the table plays (a solo player's own heroes are tapped as ever); #2418: any other creature the DM runs by hand (a foe with auto-play off).
+  const runs = !!e && (e.kind === 'pc' && e.side === 'party' ? !T.solo && !(playedByOther(e) && playerHere(e.id)) : turnMine(S, turnWho()));
+  if (!runs || !e.pos || !up(e) || !f?.pos || !tapsAt(e, f) || !ofThisFight(S, f.id)) return null;
   const d = gap(S, e.pos, f.pos) * FT, far = `${name(f.id)} is ${d} ft away. Move closer, or pick ${e.actions ? 'an action' : 'a spell'}.`, out = { e, f, attack: '', walk: null, why: '' };
-  if (e.actions) { const x = formAction(e, f); return x ? { ...out, attack: e.actions.find((a) => a.id === x.id)?.name ?? 'Attack' } : { ...out, why: far }; }
+  if (e.actions) { const x = formAction(e, f); return x ? { ...out, attack: e.actions.find((a) => a.id === x.id)?.name ?? 'Attack', why: dry({ type: 'act', actor: e.id, action: x.id, target: f.id }) } : { ...out, why: far }; }
   const pl = tapPlan(S, e, d, f);
   if (pl.cantrip && pl.weapon) return { ...out, attack: pl.cantrip.name, arms: true };
   let a = tapAttack(S, e, d, null, f);
@@ -3696,8 +3698,9 @@ R.onTap = (raw0) => {
     select(tapped.id); refresh();
     const on = S.map.levels.length > 1 && tapped.pos ? levelOfPos(S.map, tapped.pos) : null, where = on ? ` On ${on.words}.` : '';       // #1792: on a map of several levels, a creature picked says which it is on
     if (sheet) sheetAsk = { id: tapped.id, at: Date.now() };
+    const notUp = !!S.encounter && isDM() && tapped.id !== current(S) && turnMine(S, turnWho());       // #2418: on a turn the DM runs, nothing tells of moving a creature other than the one up
     if (dmStrikeShown) return void ($('toast').hidden = true);       // #2254: the bar offers the hero's attack on this foe: nothing says "Selected ... Tap a hex to move" of it
-    toast(`${same ? `${name(tapped.id)} is selected.` : `Selected ${name(tapped.id)}.`}${where}${mine(tapped) ? gridWords(' Tap a hex to move.', gridOf(S.map)) : ''}${sheet ? ' Tap again for the sheet.' : ''}`, true, sheet ? 3000 : 1600);       // #1724: a tap that only selects says so
+    toast(`${same ? `${name(tapped.id)} is selected.` : `Selected ${name(tapped.id)}.`}${where}${mine(tapped) && !notUp ? gridWords(' Tap a hex to move.', gridOf(S.map)) : ''}${sheet ? ' Tap again for the sheet.' : ''}`, true, sheet ? 3000 : 1600);       // #1724: a tap that only selects says so
     return;
   }
   const to = stray ?? hex;
