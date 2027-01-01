@@ -2389,6 +2389,8 @@ From the replay KT28 (17 Dec). Client only.
 
 ## The tap on the hex in front of the selected hero (#1913)
 
+**Taken back by #2418 (V170, a DM on a phone):** a tap on the helmet or torso of the hero whose turn it was walked her a square back, twice in a row. On the table the selected creature's figure as drawn is now always the creature: a tap on it selects (and a second opens its sheet), never moves, over whatever floor it stands; where ground in front of it hides it (a pit's rim, a step) the renderer names it too (`self`). A tap beside the figure still walks, as does a finger in the margin a phone gives the figure (#2090). The 22 to 25% of the hex behind that the figure is drawn over is tapped beside the figure instead. `headOverFloor` is now asked by the Party walk alone (#2090). What follows is the record of #1913.
+
 From the replays KT28 and KT30 (17 Dec). Client only: `tilepick.js` `headOverFloor`, wired in `app.js` beside #1741 and #1820.
 
 - **The problem.** A selected hero's body is drawn over the hex behind him on the screen (his head and shoulders), and the pick met the body first: a tap on the hex "in front" of him, at the gate, selected the hero who was selected already, so nothing seemed to happen; the second tap opened his sheet.
