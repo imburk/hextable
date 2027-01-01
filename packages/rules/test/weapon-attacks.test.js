@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply, current, makeEntity } from "../src/engine.js";
 import { derive } from "../src/derive.js";
-import { ATTACK_MOVES, PHONE_ITEM, lintManifest, moveFor, packReport, sheetOf, strikeOf, weaponNamed, withHashes } from "../src/modelpack.js";
+import { ATTACK_MOVES, PHONE_ITEM, fliesOf, lintManifest, moveFor, packReport, sheetOf, strikeOf, weaponNamed, withHashes } from "../src/modelpack.js";
 import { newGame } from "../src/scenario.js";
 import { viewEvents } from "../src/view.js";
 
@@ -150,9 +150,21 @@ test("what an attack plays: the weapon's line, the closest move, a stat block's 
   assert.deepEqual(play({ name: "Bite" }, { far: true }), { beat: "shoot" }, "no weapon: as before");
   assert.deepEqual(play({ weapon: "whip", use: "one" }), { beat: "attack" }, "no line: as before");
   assert.deepEqual(strikeOf({ attacks: { whip: "Whip" } }, { weapon: "whip" }, { has: () => false }), { beat: "attack" });
-  for (const ev of [{ weapon: "shortbow" }, { name: "Bite" }]) assert.deepEqual(play(ev, { phone: true, far: true }), { clip: "Slash" });
-  assert.deepEqual(strikeOf({ attacks: {} }, {}, { phone: true, far: true, has }), { beat: "attack" });
+  for (const ev of [{ weapon: "shortbow" }, { name: "Bite" }]) assert.deepEqual(play(ev, { phone: true }), { clip: "Slash" });
+  assert.deepEqual(strikeOf({ attacks: {} }, {}, { phone: true, has }), { beat: "attack" });
   assert.deepEqual(strikeOf({ clips: {} }, { weapon: "shortbow" }, { phone: true, far: true, has }), { beat: "shoot" }, "a model with none of the new keys plays as it did");
   assert.deepEqual(weaponNamed("Longsword (two hands)"), { weapon: "longsword", use: "two" });
   assert.equal(weaponNamed("Claw"), null);
+});
+
+// #2424: a phone played `phone.attack` (or `attack`) for a crossbow too, so nothing was drawn back or let fly and the number came early.
+test("on a phone an attack at a far target is the model's shoot beat, whatever tables it has; the near one is its phone clip", () => {
+  const tables = [{ attacks: { "light-crossbow": "Crossbow" } }, { actions: { "light-crossbow": "Crossbow" } }, { phone: { attack: "Jab" } }, { moves: 0 },
+    { attacks: { "*": "Crossbow" }, actions: { "light-crossbow": "Crossbow" }, phone: { attack: "Jab" } }];
+  const ev = { type: "attack", name: "Light Crossbow" };
+  for (const def of tables) {
+    assert.deepEqual(strikeOf(def, ev, { phone: true, far: true, has: () => true }), { beat: "shoot" }, JSON.stringify(def));
+    assert.deepEqual(strikeOf(def, ev, { phone: true, has: () => true }), def.phone ? { clip: "Jab" } : { beat: "attack" });
+  }
+  assert.equal(fliesOf(ev, true), "bolt", "and the beat has its projectile");
 });

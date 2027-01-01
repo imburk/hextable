@@ -977,7 +977,7 @@ test("actions: a line for the weapon in hand comes first, then the action's, the
   assert.equal(play({ type: "act", name: "Frightful Presence" }), null, "no line: nothing plays, as before");
   assert.equal(play({ type: "act" }), null);
   assert.equal(strikeOf({ clips: {} }, { type: "act", name: "Claw" }, { has: ALL }), null);
-  // A phone plays its one attack for every one of them.
+  // A phone plays its one attack for every near one of them (a far one shoots, #2424: weapon-attacks.test.js).
   const phone = { ...def, phone: { attack: "Jab" } };
   for (const ev of [{ type: "attack", name: "Claw" }, { type: "act", name: "Poison Breath" }]) {
     assert.deepEqual(strikeOf(phone, ev, { phone: true, has: ALL }), { clip: "Jab" });

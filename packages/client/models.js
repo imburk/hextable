@@ -180,6 +180,17 @@ export function fit(dim, size, gridKind = 'hex') {
   return (Math.min(across / Math.max(dim.w, 1e-6), s.height / Math.max(dim.h, 1e-6)) || 1) * UNIT;
 }
 
+// How far over its foot a creature's name tag and health bar hang, in drawing units (#2425). A pawn's, a marker's and a game figure's: 1.95 by
+// its girth `k`, coming down to 0.9 as it tips over (`tilt`, radians). `top` is the height of a pack model as drawn (`modelTop`): the tag follows
+// it, no lower than TAG_MIN, and a lying one's is never raised. Under a rider the tag is at the foot; `lift` (a vehicle's deck, a saddle) holds either way.
+const TAG_GAP = 0.25, TAG_MIN = 0.6;
+export const modelTop = (dim, scale, height = 0) => height * UNIT + dim.h * scale;       // `height`: feet the pack floats it
+export function tagRise({ carry = false, lift = 0, tilt = 0, k = 1, top = null }) {
+  if (carry) return lift;
+  const down = Math.min(1, tilt / 0.9), up = top === null ? 1.95 * k : Math.max(TAG_MIN, top + TAG_GAP);
+  return lift + up + (Math.min(up, 0.9 * k) - up) * down;
+}
+
 // The model address of a file in a pack: `base` is relative to the page, the file to the base.
 export const urlOf = (pack, file, page = globalThis.location?.href ?? 'http://localhost/') => new URL(`${pack.base}${file}`, page).href;
 

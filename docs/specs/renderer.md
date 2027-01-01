@@ -1041,6 +1041,10 @@ Presentation only; nothing here changes the rules or what is sent.
 - **A pile of items** is a tied sack and a small bundle toward a corner of its cell (`PILE_AT`), so it shows beside a creature that stands there. Every other thing keeps its marker.
 - **A lying creature, Medium or smaller,** stays inside its own space (`laidIn`): the longest line of its shape across the floor is centred on the cell; longer than the cell is across its flats, it is turned toward a corner, and longer than that too, shrunk to fit. Pawns and shapes go by their vertices, a model by its vertices as its fall leaves them (`Puppet.points`, looked at again only when the pose moves on). The label, shadow and the model's base stay on the cell; the picture of it seen through a wall and the body a spell of the dead picks go where it lies. The weight of it follows the fall, so there is no jump.
 
+## Build notes: how high a name tag hangs (#2425)
+
+A model of the DM's pack has its name tag and health bar 0.25 drawing units over its top as drawn (idle height by its `scale`, plus its `height` off the floor), never under 0.6 over its foot (`tagRise`, `models.js`). Pawns, markers, figures and the theme's models keep the old height (1.95 by girth, 0.9 when tipped over); a lying pack model is never named higher than it stood. A mount under a rider is still named at its foot, and on a vehicle's deck that foot is the deck's. Floating numbers and the tapped body are as before.
+
 ## Build notes: who keeps a model (#2418)
 
 From the play test V170: on a DM's phone a hero stood as a plain pawn for many turns. Measured on the starter valley (ten creatures, nine with a model in the theme), solo, Chromium with software GL:
