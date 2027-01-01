@@ -156,6 +156,36 @@ for (const where of ["the road", "the city plan"]) for (const other of ["left be
   });
 }
 
+// #2412: "Fight here" on the pin's own battle map (`enter` with foes). A hidden creature prepared there, on the very cell a foe would be set down on, or a hidden one taken along, is in nothing a player is sent.
+for (const [what, states] of [["prepared there", ["alive", "dead"]], ["taken along", ["alive"]]]) for (const state of states) {
+  test(`a hidden creature ${what} (${state}) on the pin's own map, in a fight that starts, reads as one never there (twin)`, () => {
+    const prepared = what === "prepared there";
+    let seen = null;
+    const call = (there) => (w) => {
+      const add = (monster, q, r, hidden) => { w.must({ type: "spawn", monster, at: { q, r }, hidden }); return `m${w.state.seq}`; };
+      const drop = (id) => { delete w.state.entities[id]; if (w.state.world.at) delete w.state.world.at[id]; };
+      w.must({ type: "enter", pin: "p-tavern" });
+      const lurk = add("wolf", -16, 7, true);                  // where the first foe is set down
+      if (!(prepared && there)) drop(lurk); else if (state === "dead") Object.assign(w.state.entities[lurk], { dead: true, hp: 0 });
+      w.must({ type: "leave" });
+      const spider = add("wolf", 0, 3, true), wolf = add("goblin-warrior", 0, 5, false);
+      if (prepared || !there) drop(spider);
+      w.must({ type: "enter", pin: "p-tavern", foes: [{ monster: "wolf", count: 4 }], take: !prepared && there ? [spider, wolf] : [wolf] });
+      const id = prepared ? lurk : spider, enc = w.state.encounter;
+      return { id, one: w.state.entities[id], inOrder: enc.order.map((o) => o.id), wolf };
+    };
+    const res = twin({ ...base({ at: "port" }), steps: [
+      dm({ type: "advanceTime", minutes: 10 }), { by: "Sam", act: { type: "say", as: "cleric", text: "To arms." } },
+      (w) => { const o = w.state.encounter.order[w.state.encounter.turn]; w.act("dm", { type: "endTurn", actor: o.id }); }, dm({ type: "check", actor: "rogue", skill: "perception", dc: 10 }),
+      dm({ type: "endEncounter" }), dm({ type: "leave" }), { by: "Pat", send: { t: "history", types: ["arrived", "foesPlaced", "spawned", "manual", "encounterStart", "revealed"] } },
+    ] }, { at: 1, hide: (w) => { seen = call(true)(w); }, plain: (w) => { call(false)(w); } });
+    assert.ok(seen.one?.hidden && !seen.inOrder.includes(seen.id) && seen.inOrder.includes(seen.wolf), "the hidden case happened");
+    const told = events(res.hidden, "dm", "manual");
+    if (prepared && state === "alive") assert.ok(told.some((e) => /share a cell/.test(e.text)), "a foe was set down where the hidden one stands");
+    for (const who of ["Pat", "Sam"]) { assert.ok(events(res.hidden, who, "encounterStart").length >= 1); assert.ok(!JSON.stringify(res.hidden.raw[who]).includes(`"${seen.id}"`)); }
+  });
+}
+
 // #2405: one taken along goes back when the site is let go. A hidden one going back is in nothing a player is sent: it takes no spot from the party, there or on the road, and undo brings it to the site again.
 for (const where of ["the road", "the city plan"]) {
   test(`a hidden creature going back to ${where} when the fight's place is let go reads as one never there (twin)`, () => {
