@@ -179,7 +179,6 @@ export const outlineRgb = (colour) => {
   const h = OUTLINE_NAMES[String(colour).toLowerCase()] ?? colour;
   return typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h) ? hexToRgb(h) : hexToRgb(OUTLINE_NAMES.blue);
 };
-// What the walls pass draws of outlines, as text: the walls are rebuilt when it changes.
 // A container: a chest, or any thing built like it (it has a closed and an open state, and stays in its hex when open).
 export function isChest(o) {
   const d = objectDef(o), st = d?.states;
@@ -195,31 +194,33 @@ function goldAt(b, x, z, y, k = 1) {
   for (const [dx, dz] of [[-0.3, 0.2], [0.3, -0.16], [0.2, 0.29]]) b.lathe(x + dx * k, z + dz * k, y, at([[0.1, 0], [0.1, 0.035], [0, 0.04]]), 6, 0, () => shade(GOLD, 1.2));
 }
 // #2416: a box in drawing units from (x0, y0, z0) to (x1, y1, z1), its top and four sides (the floor hides its bottom).
-function box(b, [x0, y0, z0], [x1, y1, z1], col, a = 1) {
-  const c = (f) => [col[0] * f, col[1] * f, col[2] * f, a];
-  b.quad([x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], c(1.12));
-  b.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], c(1));
-  b.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], c(0.9));
-  b.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], c(0.8));
-  b.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], c(0.8));
+// `turn` (degrees) turns it about the upright line through `mid` [x, z], as `thingMatrix` turns a model (#2415).
+function box(b, [x0, y0, z0], [x1, y1, z1], col, a = 1, turn = 0, mid = [0, 0]) {
+  const c = (f) => [col[0] * f, col[1] * f, col[2] * f, a], t = (turn * Math.PI) / 180, cos = Math.cos(t), sin = Math.sin(t);
+  const at = ([x, y, z]) => (turn ? [mid[0] + (x - mid[0]) * cos + (z - mid[1]) * sin, y, mid[1] - (x - mid[0]) * sin + (z - mid[1]) * cos] : [x, y, z]);
+  b.quad(at([x0, y1, z0]), at([x0, y1, z1]), at([x1, y1, z1]), at([x1, y1, z0]), c(1.12));
+  b.quad(at([x0, y0, z1]), at([x1, y0, z1]), at([x1, y1, z1]), at([x0, y1, z1]), c(1));
+  b.quad(at([x1, y0, z0]), at([x0, y0, z0]), at([x0, y1, z0]), at([x1, y1, z0]), c(0.9));
+  b.quad(at([x1, y0, z1]), at([x1, y0, z0]), at([x1, y1, z0]), at([x1, y1, z1]), c(0.8));
+  b.quad(at([x0, y0, z0]), at([x0, y0, z1]), at([x0, y1, z1]), at([x0, y1, z0]), c(0.8));
 }
 // A chest with no model: a wooden box with a lid and two bands, its lock toward +Z. Open, the lid stands up at the back and the heap lies in it. In the theme's door wood and wall grey
 // (a trap's bands are red, as its marker was); `a` is see-through for one the party has not found. About 3 ft by 2, a Small object.
 export const CHEST = { w: 0.46, d: 0.29, h: 0.36, lid: 0.17 };
-function chestAt(b, x, z, y, th, { open = false, trap = false, a = 1 } = {}) {
+function chestAt(b, x, z, y, th, { open = false, trap = false, a = 1, turn = 0 } = {}) {
   const wood = th.door ?? [0.5, 0.33, 0.17], band = trap ? [0.75, 0.2, 0.18] : (th.wall ?? [0.44, 0.42, 0.4]).map((v) => v * 0.6), { w, d, h, lid } = CHEST;
-  box(b, [x - w, y, z - d], [x + w, y + h, z + d], wood, a);
-  for (const s of [-1, 1]) box(b, [x + s * w * 0.6 - 0.05, y, z - d - 0.012], [x + s * w * 0.6 + 0.05, y + h + 0.012, z + d + 0.012], band, a);
+  box(b, [x - w, y, z - d], [x + w, y + h, z + d], wood, a, turn, [x, z]);
+  for (const s of [-1, 1]) box(b, [x + s * w * 0.6 - 0.05, y, z - d - 0.012], [x + s * w * 0.6 + 0.05, y + h + 0.012, z + d + 0.012], band, a, turn, [x, z]);
   if (open) {
-    box(b, [x - w + 0.05, y + h, z - d + 0.05], [x + w - 0.05, y + h + 0.016, z + d - 0.05], [0.1, 0.07, 0.05], a);       // the dark inside
-    box(b, [x - w, y + h, z - d - lid], [x + w, y + h + d * 1.7, z - d], wood.map((v) => v * 0.85), a);
-    for (const s of [-1, 1]) box(b, [x + s * w * 0.6 - 0.05, y + h, z - d - lid - 0.012], [x + s * w * 0.6 + 0.05, y + h + d * 1.7 + 0.012, z - d + 0.012], band, a);
-    return goldAt(b, x, z + 0.02, y + h + 0.016, 0.72);
+    box(b, [x - w + 0.05, y + h, z - d + 0.05], [x + w - 0.05, y + h + 0.016, z + d - 0.05], [0.1, 0.07, 0.05], a, turn, [x, z]);       // the dark inside
+    box(b, [x - w, y + h, z - d - lid], [x + w, y + h + d * 1.7, z - d], wood.map((v) => v * 0.85), a, turn, [x, z]);
+    for (const s of [-1, 1]) box(b, [x + s * w * 0.6 - 0.05, y + h, z - d - lid - 0.012], [x + s * w * 0.6 + 0.05, y + h + d * 1.7 + 0.012, z - d + 0.012], band, a, turn, [x, z]);
+    return goldAt(b, x + 0.02 * Math.sin((turn * Math.PI) / 180), z + 0.02 * Math.cos((turn * Math.PI) / 180), y + h + 0.016, 0.72);
   }
-  box(b, [x - w, y + h + 0.02, z - d], [x + w, y + h + lid * 0.65, z + d], wood.map((v) => v * 1.1), a);
-  box(b, [x - w, y + h + lid * 0.65, z - d * 0.7], [x + w, y + h + lid, z + d * 0.7], wood.map((v) => v * 1.18), a);
-  for (const s of [-1, 1]) box(b, [x + s * w * 0.6 - 0.05, y + h + 0.02, z - d * 0.72], [x + s * w * 0.6 + 0.05, y + h + lid + 0.012, z + d * 0.72], band, a);
-  box(b, [x - 0.07, y + h - 0.1, z + d], [x + 0.07, y + h + 0.06, z + d + 0.04], [0.8, 0.68, 0.3], a);       // the lock
+  box(b, [x - w, y + h + 0.02, z - d], [x + w, y + h + lid * 0.65, z + d], wood.map((v) => v * 1.1), a, turn, [x, z]);
+  box(b, [x - w, y + h + lid * 0.65, z - d * 0.7], [x + w, y + h + lid, z + d * 0.7], wood.map((v) => v * 1.18), a, turn, [x, z]);
+  for (const s of [-1, 1]) box(b, [x + s * w * 0.6 - 0.05, y + h + 0.02, z - d * 0.72], [x + s * w * 0.6 + 0.05, y + h + lid + 0.012, z + d * 0.72], band, a, turn, [x, z]);
+  box(b, [x - 0.07, y + h - 0.1, z + d], [x + 0.07, y + h + 0.06, z + d + 0.04], [0.8, 0.68, 0.3], a, turn, [x, z]);       // the lock
 }
 // Things lying on the ground with no model: a tied sack and a small bundle beside the middle of the cell (PILE_AT from it), so they show beside whoever stands there.
 export const PILE_AT = [0.66, 0.38];       // toward a corner of the hex, where there is most room outside a creature's base
@@ -231,7 +232,8 @@ function pileAt(b, x, z, y, th) {
   b.lathe(px, pz, y, [[0.06, 0.34], [0.07, 0.36], [0.055, 0.38]], 8, 0.2, () => shade(tie, 1));
   b.lathe(px, pz, y, [[0.055, 0.38], [0.11, 0.46], [0, 0.44]], 8, 0.2, () => shade(cloth, 1.08));
 }
-export const outlineSig = (map) => map.objects.filter((o) => o.outlined).map((o) => `${o.id}:${o.outlined.colour}`).join();
+// What the walls pass draws of outlines, as text: the walls are rebuilt when it changes.
+export const outlineSig = (map) => map.objects.filter((o) => o.outlined || o.turn).map((o) => `${o.id}:${o.outlined?.colour ?? ''}${o.turn ? `:${o.turn}` : ''}`).join();       // and of a turned thing (#2415)
 
 // A cell's outline in drawing units, as offsets from its centre, from the grid's own corners (`G.corners`): a unit cell has radius 1 on
 // hexes. The same outline serves every cell of a map, so it is worked out once per grid.
@@ -1240,7 +1242,7 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
       }
       const trap = !!objectDef(o)?.triggers?.some((t) => t.effects), c = trap ? [0.75, 0.2, 0.18] : [0.8, 0.68, 0.3];
       // #2416: a chest and a pile look like what they are; everything else keeps its marker.
-      if (isChest(o)) { chestAt(b, w.x, w.z, y, th, { open: showsGold(o), trap, a: unseen ? 0.45 : 1 }); continue; }
+      if (isChest(o)) { chestAt(b, w.x, w.z, y, th, { open: showsGold(o), trap, a: unseen ? 0.45 : 1, turn: o.turn ?? 0 }); continue; }
       if (objectDef(o)?.kind === 'pile') { pileAt(b, w.x, w.z, y, th); continue; }
       b.flatHex(w.x, w.z, y, 0.34, 0.5, [...c, unseen ? 0.45 : 1]);
       if (o.def === 'pit-trap' && o.state === 'open') b.flatHex(w.x, w.z, y + 0.005, 0, 0.6, [0.05, 0.05, 0.06, 1]);

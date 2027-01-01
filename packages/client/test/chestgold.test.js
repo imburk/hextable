@@ -24,10 +24,10 @@ test('other things do not', () => {
 });
 
 // #2416: with no model, a chest is drawn as a small chest and things on the ground as a sack beside the middle of the cell; before, a ring with a post and a faint ring hidden under a hero.
-const { buildWalls, isChest, CHEST } = await import(pathToFileURL(join(tmp, 'three-build.js')));
+const { buildWalls, isChest, outlineSig, CHEST } = await import(pathToFileURL(join(tmp, 'three-build.js')));
 const { THEMES } = await import(pathToFileURL(join(tmp, 'themes.js')));
-const drawn = (def, state) => {
-  const map = { id: 'm', grid: 'hex', levels: [{ id: 'g', name: 'G', z: 0, tiles: { '0,0': { t: 'stone' } } }], walls: [], regions: [], objects: [{ id: 'o', def, level: 'g', at: { q: 0, r: 0 }, state }] };
+const drawn = (def, state, turn) => {
+  const map = { id: 'm', grid: 'hex', levels: [{ id: 'g', name: 'G', z: 0, tiles: { '0,0': { t: 'stone' } } }], walls: [], regions: [], objects: [{ id: 'o', def, level: 'g', at: { q: 0, r: 0 }, state, ...(turn && { turn }) }] };
   const { b } = buildWalls({ map, theme: THEMES.classic, ceiling: Infinity, floorData: [], cut: null, doors: new Map() });
   const at = (k) => Array.from({ length: b.count }, (_, i) => b.d[i * 10 + k]);
   const span = (k) => [Math.min(...at(k)), Math.max(...at(k))];
@@ -53,4 +53,14 @@ test('a pile is a sack beside the middle of its cell, clear of whoever stands th
   const p = drawn('pile', 'lying');
   for (let i = 0; i < p.b.count; i++) { const d = Math.hypot(p.b.d[i * 10], p.b.d[i * 10 + 2]); assert.ok(d > 0.3 && d < 1, `${d}`); }
   assert.ok(p.x[0] > 0 && p.y[1] - p.y[0] > 0.35);
+});
+
+// #2415: the chest we draw turns with the thing, and the walls pass is done again for it.
+test('a turned chest is drawn turned, and a turn rebuilds it', () => {
+  const c = drawn('chest', 'closed'), q = drawn('chest', 'closed', 90), near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-6, `${what}: ${a} and ${b}`);
+  near(q.x[1] - q.x[0], c.z[1] - c.z[0], 'a quarter turn: as wide as it was deep'); near(q.z[1] - q.z[0], c.x[1] - c.x[0], 'and as deep as it was wide');
+  near(q.x[1], c.z[1], 'its front (+Z) now looks along +X, as a model turned by 90 does');
+  near(q.y[1], c.y[1], 'no higher');
+  const sig = (turn) => outlineSig({ objects: [{ id: 'o', ...(turn && { turn }) }] });
+  assert.equal(sig(0), ''); assert.notEqual(sig(60), sig(120));
 });

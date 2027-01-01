@@ -62,10 +62,10 @@ export const mapFileName = (map) => `${slug(/[a-z0-9]/i.test(map.name ?? '') ? m
 const same = (p, q) => Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6;
 // Does this kind of object drop whoever is on it? The same 3-line test as `falls` in packages/rules/src/map.js (not exported there): a `fall` number anywhere in its triggers or use.
 const falls = (def) => { let yes = false; const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') { if (Number.isInteger(v.fall)) yes = true; Object.values(v).forEach(walk); } }; walk(def.triggers); walk(def.use); return yes; };
-// A link that sets another object off (#1588, #1530, #1585). The rules are map.js's: `firings` says what an object can be set off into, and a link's `uses` names only a use of this object that
-// carries a tool (a pick), is not the key's and leads to the state the link follows. The form offers only what `lintMap` will take; the linter has the last word on Add.
 // Only a thing that stands in a cell has a front to turn (#2415): never a door.
 export const canTurn = (def, o) => def.kind !== 'door' && o.edge === undefined && o.seg === undefined;
+// A link that sets another object off (#1588, #1530, #1585). The rules are map.js's: `firings` says what an object can be set off into, and a link's `uses` names only a use of this object that
+// carries a tool (a pick), is not the key's and leads to the state the link follows. The form offers only what `lintMap` will take; the linter has the last word on Add.
 export const canFire = (tdef, sets) => firings(tdef).some((x) => x.to === sets);
 export const toolUses = (def, when) => (def.use ?? []).filter((u) => u.check?.tool && u.key !== true && (u.to ?? null) === when);
 const PAST = { pick: 'picked' };

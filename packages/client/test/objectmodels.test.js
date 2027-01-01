@@ -261,7 +261,6 @@ test('a thing the DM turned is drawn turned: the instance\'s matrix is the sum o
   dm.place([{ id: 'o1', at: [1, 0, 1], lit: false }]); dm.draw(() => 0);
   const want = OM.thingMatrix([1, 0, 1], 150, 1);
   [...sc.children[0].instanceMatrix.array.slice(0, 16)].forEach((v, i) => near(v, want[i], `element ${i}`));
-  near(dm.info('o1').turn, (150 * Math.PI) / 180, 'and the gold in front of a chest goes round with it');
   const source = readFileSync(join(client, 'render-three.js'), 'utf8');
   assert.match(source, /turn: \(m\.turn \?\? 0\) \+ \(o\.turn \?\? 0\)/);
 });
