@@ -138,7 +138,15 @@ export function words(f, S) {
 
 // The words of the Creatures page: the hint while the DM taps hexes to add a creature (the mode stays on until Cancel), and the question before a removal.
 // `as` is the DM's own name for it (#2138): the kind stays in brackets, for the DM alone.
-export const spawnHint = (name, as = '') => `Tap hexes to add ${as ? `${as} (${name})` : name}. Cancel when done`;
+export const spawnHint = (name, as = '', where = '') => `Tap hexes to add ${as ? `${as} (${name})` : name}${where}. Cancel when done`;
+// #2413: on a navigation map, where the creature will be (" at Bridgewick"): a new one (no `id`) gets the party's pin where all of the party there stand at one (#2409); a placed one keeps its own.
+export function pinWords(s, id = null) {
+  const node = s?.map?.holding && !s.journey ? s.world?.nodes?.[s.place] : null;
+  if (node?.kind !== 'nav') return '';
+  const pins = id ? [s.world.at?.[id]] : [...new Set(Object.values(s.entities).filter((e) => e.side === 'party').map((e) => s.world.at?.[e.id]))];
+  const pin = pins.length === 1 ? node.pins?.find((p) => p.id === pins[0]) : null;
+  return pin ? ` at ${pin.name}` : '';
+}
 // The rename on the Creatures page (#2138): offered for a creature picked on the map that is not a player's character; the action, or null when the box says nothing new.
 export const canRename = (e) => !!e && e.kind !== 'pc';
 export const renameAction = (e, typed) => { const name = String(typed ?? '').trim(); return canRename(e) && name && name !== e.name ? { type: 'rename', actor: e.id, name } : null; };

@@ -16,11 +16,11 @@ const mine = { type: 'attack', actor: 'zaarth', target: 'goblin', name: 'Longswo
 const theirs = { type: 'attack', actor: 'goblin', target: 'zaarth', name: 'Scimitar', mode: 'normal', why: [], hit: false, crit: false, ac: 18 };
 
 test('a miss that a reaction turned says which, for a roll shown and for one behind the screen', () => {
-  assert.equal(words({ ...mine, ward: 'Shield' })[0], 'Zaarth attacks Goblin with Longsword: 12 → 17 vs AC 22. Miss: Shield turned it.');
+  assert.equal(words({ ...mine, ward: 'Shield' })[0], 'Zaarth attacks Goblin with Longsword: rolls 12, 17 in all vs AC 22. Miss: Shield turned it.');
   assert.equal(words({ ...theirs, ward: 'Shield' })[0], 'Goblin attacks Zaarth with Scimitar. Miss: Shield turned it.');
 });
 test('with no `ward` (a plain miss, an event from before, a hit) the line is as it was', () => {
-  assert.equal(words(mine)[0], 'Zaarth attacks Goblin with Longsword: 12 → 17 vs AC 22. Miss.');
+  assert.equal(words(mine)[0], 'Zaarth attacks Goblin with Longsword: rolls 12, 17 in all vs AC 22. Miss.');
   assert.equal(words(theirs)[0], 'Goblin attacks Zaarth with Scimitar. Miss.');
   assert.equal(words({ ...theirs, hit: true, ward: 'Shield' })[0], 'Goblin attacks Zaarth with Scimitar. Hit.');
   assert.equal(words({ ...theirs, ward: 7 })[0], 'Goblin attacks Zaarth with Scimitar. Miss.');

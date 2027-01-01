@@ -47,9 +47,14 @@ export function takeable(S, choices, who = null) {
   if (!choices || !S.map?.holding) return [];
   const here = S.entities, set = [...(who ?? Object.values(here).filter((e) => e.side === 'party').map((e) => e.id)), ...(S.journey?.travellers ?? []).filter((id) => Object.hasOwn(here, id))];
   const gone = goingWith(here, set).ids ?? new Set(set), pin = (id) => (S.journey ? null : S.world?.at?.[id] ?? null);
-  // Not those that hold on to a hero, in this fight or not (a horse a hero at another pin rides), nor a companion of a master that is dead: the engine would bring the hero, or refuse.
-  const held = new Set(linked(Object.values(here)).filter((g) => g.some((e) => e.side === 'party' || gone.has(e.id))).flat().map((e) => e.id));
-  return linked(Object.values(here).filter((e) => e.side !== 'party' && !e.dead && !held.has(e.id) && !here[e.bond?.to]?.dead)).filter((g) => g.some((e) => [null, choices.pin].includes(pin(e.id))));
+  // Not those that hold on to a hero, in this fight or not (a horse a hero at another pin rides), nor a living companion of a master that is dead or who rides it: the engine would bring the hero, or refuse.
+  const held = new Set(linked(Object.values(here)).filter((g) => g.some((e) => e.side === 'party' || gone.has(e.id) || (!e.dead && here[e.bond?.to]?.dead))).flat().map((e) => e.id));
+  return linked(Object.values(here).filter((e) => e.side !== 'party' && !e.dead && !held.has(e.id))).filter((g) => g.some((e) => [null, choices.pin].includes(pin(e.id))));
+}
+// Whether a group of `takeable` starts ticked: on a navigation map one with no pin, or only at another, does not (#2409). The road and a scene map have no pins.
+export function startsTicked(S, choices, group) {
+  if (S.journey || S.world?.nodes?.[S.place]?.kind !== 'nav') return true;
+  return group.some((e) => { const pin = S.world.at?.[e.id] ?? null; return pin !== null && pin === choices.pin; });
 }
 export const takeName = ([head, ...rest]) => (rest.length ? `${head.name}, with ${rest.map((e) => e.name).join(' and ')}` : head.name);
 export const takesText = (groups) => `Takes along: ${groups.map(takeName).join(groups.some((g) => g.length > 1) ? '; ' : ', ') || 'nobody'}`;
@@ -73,7 +78,6 @@ export const DRAWN_ROWS = [{ grid: 'hex', name: 'Blank hex map' }, { grid: 'squa
 // A map drawn now (`entry.kind` 'drawn', with its `map`) is not painted yet: nothing starts on it, and 'start' reads as 'talk'.
 // `take`: the ids of those there who come along (`takeable`). Nobody is taken to the deck they stand on.
 export function fightAction(entry, { journey = false, who = null, foes = null, row = null, shown = 0, how = 'start', close = false, take = [] } = {}) {
-  if (entry.kind === 'place') return { type: 'enter', pin: entry.pin, ...(who ? { who } : {}) };
   const map = entry.kind === 'stock' ? { stock: entry.stock } : entry.kind === 'map' ? { bound: entry.bound } : entry.kind === 'drawn' ? { map: entry.map } : {};
   // On a journey an empty list says "none", or the engine would set down what the check found.
   const list = foes !== null ? (foes.length || journey ? { foes } : {}) : row !== null ? { row } : {};
@@ -81,6 +85,8 @@ export function fightAction(entry, { journey = false, who = null, foes = null, r
   // 'hidden' hides the foes named: those taken along stay as they are.
   const first = !any ? {} : how === 'talk' || (entry.kind === 'drawn' && how !== 'hidden') ? { start: false } : how === 'hidden' ? (shown ? { hidden: true } : { start: false }) : {};
   const near = any && close ? { close: true } : {};
+  // The pin's own battle map is gone into with `enter`, which takes the same (#2412).
+  if (entry.kind === 'place') return { type: 'enter', pin: entry.pin, ...(who ? { who } : {}), ...(list.foes?.length ? list : {}), ...along, ...first, ...near };
   return journey ? { type: 'journeyFight', ...map, ...list, ...along, ...first, ...near } : { type: 'nodeAdd', node: { site: true }, ...map, ...(who ? { who } : {}), ...list, ...along, ...first, ...near };
 }
 

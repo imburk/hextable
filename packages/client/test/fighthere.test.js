@@ -72,12 +72,29 @@ test('a ready map and the bound map both start a fight with the named foes, and 
   }
 });
 
-test('the pin\'s own battle map is gone into as it is', () => {
+test('the pin\'s own battle map: with nothing named it is gone into as it is', () => {
   const { s, ok } = game();
   ok({ type: 'jump', pin: 'p-tavern' });
-  const a = FH.fightAction(rows(s).bound[0].entry, { foes: [{ monster: 'wolf', count: 1 }], shown: 1 });
+  const a = FH.fightAction(rows(s).bound[0].entry, { close: true });
   assert.deepEqual(a, { type: 'enter', pin: 'p-tavern' });
-  ok(a); assert.equal(s.place, 'tavern');
+  ok(a); assert.equal(s.place, 'tavern'); assert.ok(!s.encounter);
+});
+
+// #2412: the chooser sends the pin's own map the foes named and those ticked, and the engine takes the action.
+test('the pin\'s own battle map: the foes named and those taken along go with the action, and the fight starts', () => {
+  const { s, ok } = game();
+  ok({ type: 'jump', pin: 'p-tavern' });
+  ok({ type: 'spawn', monster: 'goblin-warrior', at: { q: 0, r: 3 } });
+  const g = Object.values(s.entities).at(-1), entry = rows(s).bound[0].entry, list = [{ monster: 'wolf', count: 2 }];
+  assert.deepEqual(FH.fightAction(entry, { foes: list, shown: 1, take: [g.id], close: true }), { type: 'enter', pin: 'p-tavern', foes: list, take: [g.id], close: true });
+  assert.deepEqual(FH.fightAction(entry, { take: [g.id] }), { type: 'enter', pin: 'p-tavern', take: [g.id] });
+  assert.equal(FH.fightAction(entry, { foes: list, shown: 1, how: 'talk' }).start, false);
+  assert.equal(FH.fightAction(entry, { foes: list, shown: 1, how: 'hidden' }).hidden, true);
+  assert.equal(FH.fightAction(entry, { foes: [], take: [g.id] }).foes, undefined);
+  ok(FH.fightAction(entry, { foes: list, shown: 1, take: [g.id], close: true }));
+  assert.equal(s.place, 'tavern'); assert.ok(s.entities[g.id] && s.encounter); assert.equal(foes(s).length, 3);
+  const atlas = readFileSync(join(here, '../atlas.js'), 'utf8');
+  assert.match(atlas, /'they stay there afterwards'/); assert.ok(!atlas.includes('add the foes there yourself'));
 });
 
 test('let them talk and keep them hidden set the foes down with no fight; with no foes neither is said', () => {
@@ -208,4 +225,26 @@ test('what goes with a hero who is not in this fight is not offered, nor a compa
   pet.bond = { to: master.id }; master.dead = true;
   const who = ['fighter', 'rogue', 'cleric'];
   assert.deepEqual(FH.takeable(s, fightChoices(s, who), who).flat().map((e) => e.id), [free.id]);
+});
+
+test('on a navigation map a creature at no pin is listed unticked, one added where the party stands ticked, one of another pin not listed (#2409)', () => {
+  const { s, ok } = game();
+  const add = (monster, r) => { ok({ type: 'spawn', monster, at: { q: 0, r } }); return Object.values(s.entities).at(-1); };
+  const loose = add('wolf', 3);                                    // the party at no pin
+  ok({ type: 'jump', pin: 'p-tavern' });
+  const near = add('goblin-warrior', 6), far = add('goblin-warrior', 9);
+  s.world.at[far.id] = 'elsewhere';
+  const choices = fightChoices(s), list = FH.takeable(s, choices);
+  assert.deepEqual(list.map((g) => g[0].id), [loose.id, near.id]);
+  assert.deepEqual(list.map((g) => FH.startsTicked(s, choices, g)), [false, true]);
+  s.journey = {}; assert.equal(FH.startsTicked(s, choices, [loose]), true, 'the road has no pins');
+});
+
+test('a rider on the companion of a master that is dead is not offered with it (#2409)', () => {
+  const { s, ok } = game();
+  ok({ type: 'jump', pin: 'p-tavern' });
+  const add = (monster, r) => { ok({ type: 'spawn', monster, at: { q: 0, r } }); return Object.values(s.entities).at(-1); };
+  const master = add('goblin-warrior', 3), pet = add('wolf', 6), rider = add('goblin-warrior', 9), free = add('wolf', 12);
+  pet.bond = { to: master.id }; master.dead = true; rider.riding = { on: pet.id }; pet.rider = rider.id;
+  assert.deepEqual(FH.takeable(s, fightChoices(s)).flat().map((e) => e.id), [free.id]);
 });

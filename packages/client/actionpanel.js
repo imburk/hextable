@@ -9,9 +9,9 @@
 // decides a rule: what can be done, and why not, is `usesFor`, `blocked`, `hideProblem` and `reactionsOf`; a tap sends the same
 // action the bar sends.
 import { gridOf, col as cellCol } from './shared/grid.js';
-import { aimableIn, farUseRows, objectUses, oneLeaf } from './objectuse.js';
+import { aimableIn, farUseRows, objectUses, oneLeaf, groundRows, TIME_WORDS } from './objectuse.js';
 import { blockerFor, routedUses } from './objectstate.js';
-import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName, creatureType } from './shared/engine.js';
+import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName, creatureType } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed, isWeapon, baked, weaponKey } from './shared/imbue.js';
 import { attackRefusal, handsFull, isUnloaded, readiedRefusal, reloadRefusal, weaponChange } from './shared/weapons.js';
@@ -932,10 +932,9 @@ function readyActs(S, e, name) {
 // (`item` is a sheet key or a name in `gear`, as the engine takes it); a worn or held thing has none, it says "take it off first". `ground`: the piles in reach, a button for each thing on them
 // and, outside a fight, Take all; for the DM the piles dropped unseen too, marked `unseen`.
 const TAKE_OFF = 'Take it off first.';
-const TIME_WORDS = { free: 'Free: the first thing you handle this turn.', action: 'Uses your action.' };
 export function handRows(S, e, { dm = false } = {}) {
   if (!e) return { targets: [], time: null, ground: [], actsFor: () => [] };
-  const { why, time } = interactionOf(S, e), fighting = !!S.encounter && inFight(S, e.id);
+  const { why, time } = interactionOf(S, e);
   const targets = passTargets(S, e).filter((t) => dm || !S.entities[t.id]?.hidden).map((t) => ({ id: t.id, name: t.name, why: t.why, time: t.time }));
   const ready = targets.some((t) => !t.why);
   const actsFor = (item, held) => {
@@ -946,13 +945,7 @@ export function handRows(S, e, { dm = false } = {}) {
       { id: `drop:${item}`, label: 'Drop', why: why || kept, time, send: { type: 'drop', actor: e.id, item } },
     ];
   };
-  const ground = pickUpsFor(S, e, { dm }).map((p) => ({
-    id: `pile:${p.object}`, object: p.object, label: p.name, unseen: p.unseen === true, why: p.why, time: p.time,
-    things: p.items.map((x) => ({ id: `pick:${p.object}:${x.id}`, label: x.name, why: p.why, send: { type: 'pickUp', actor: e.id, object: p.object, item: x.id } })),
-    all: !fighting && p.items.length > 1 ? { id: `pick:${p.object}`, label: 'Take all', why: p.why, send: { type: 'pickUp', actor: e.id, object: p.object } } : null,
-    // The DM alone: what lies there becomes a loot package the players take from (docs/specs/shops.md, P8 part 2).
-    ...(dm ? { make: { id: `make:${p.object}`, label: 'Make a package of this', why: '', send: { type: 'openShop', kind: 'loot', pile: p.object } } } : {}),
-  }));
+  const ground = groundRows(S, e, { dm });       // objectuse.js: the card at a pile shows the same rows (#2410)
   return { targets, time, ground, actsFor };
 }
 

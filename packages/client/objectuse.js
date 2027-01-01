@@ -7,7 +7,7 @@
 //   afterWalk(w, v)              once the walk was sent: 'wait', 'go' (send the use) or 'drop'
 //   dropWords(w, v, names)       the words that say why a walk's use was dropped (#1955: a drop is never silent)
 import { col as cellCol, key as cellKey, gridOf } from './shared/grid.js';
-import { usesFor, nearObject, objectName, objectShown, inFight, up } from './shared/engine.js';
+import { usesFor, nearObject, objectName, objectShown, inFight, up, isPile, pickUpsFor } from './shared/engine.js';
 import { objectDef, objectHexes, objectSegment } from './shared/walls.js';
 import { chooseWalk } from './walkup.js';
 import { objectsWhere } from './objectaim.js';
@@ -46,6 +46,34 @@ export function objectUses(S, e, id) {
   return usesFor(W, he).filter((u) => u.object === id).map((u) => ({ verb: u.verb, label: u.label, time: u.time, why: u.why || toolWhy(o, e, u.verb), here: now.has(u.verb), name: u.name }));
 }
 
+// ---------- a pile on the ground (#2410) ----------
+export const TIME_WORDS = { free: 'Free: the first thing you handle this turn.', action: 'Uses your action.' };
+// The piles in reach as rows, the one list the sheet's "On the ground here" (actionpanel.js) and the card at a pile both show: a button for each thing and, outside a fight, Take all; for the DM (`dm`) the piles
+// dropped unseen too, marked `unseen`, and a package made of what lies there. The piles, their things and the reasons are the engine's (`pickUpsFor`): a player's state holds only what he was sent.
+export function groundRows(S, e, { dm = false } = {}) {
+  if (!e) return [];
+  const fighting = !!S.encounter && inFight(S, e.id);
+  return pickUpsFor(S, e, { dm }).map((p) => ({
+    id: `pile:${p.object}`, object: p.object, label: p.name, unseen: p.unseen === true, why: p.why, time: p.time,
+    things: p.items.map((x) => ({ id: `pick:${p.object}:${x.id}`, label: x.name, why: p.why, send: { type: 'pickUp', actor: e.id, object: p.object, item: x.id } })),
+    all: !fighting && p.items.length > 1 ? { id: `pick:${p.object}`, label: 'Take all', why: p.why, send: { type: 'pickUp', actor: e.id, object: p.object } } : null,
+    // The DM alone: what lies there becomes a loot package the players take from (docs/specs/shops.md, P8 part 2).
+    ...(dm ? { make: { id: `make:${p.object}`, label: 'Make a package of this', why: '', send: { type: 'openShop', kind: 'loot', pile: p.object } } } : {}),
+  }));
+}
+// One pile's row wherever the hero stands: in reach (`here`), or read with the hero on the pile's cell, as `objectUses` reads a lever's. Null if the viewer was sent nothing on it (a pile remembered out of view
+// comes without its things), the hero is down, or it is no pile.
+export function pileRow(S, e, id, { dm = false } = {}) {
+  const o = objectOf(S, id), at = o && isPile(o) && e?.pos && up(e) ? standOf(S, o) : null;
+  if (!at) return null;
+  const mine = (rows) => rows.find((r) => r.object === id), now = mine(groundRows(S, e, { dm }));
+  if (now) return { ...now, here: true };
+  const { W, he } = hereCopy(S, e, at), far = mine(groundRows(W, he, { dm }));
+  return far ? { ...far, here: false } : null;
+}
+// The button of a pile's row by its id (`pick:<object>`, `pick:<object>:<thing>`), or null.
+export const pileAct = (row, id) => (row && [...row.things, row.all].find((a) => a?.id === id)) || null;
+
 // How the hero comes within reach of an object: `options` is the engine's `moveOptions` for the hero (a Map or a list of [key, { cost, canStop, h }]; in a fight only what this turn's movement reaches). `provokes(h)` names who
 // may strike as the hero goes (a cell that draws fewer is preferred); `drop(h)` is the words of a question the tap on that cell would ask first (a way down, a pit): a cell that asks none is preferred over a cheaper one that
 // does, and one that asks is taken only when no other reaches (#1918 review). { kind: 'here' } | { kind: 'walk', hex, key, cost, provokers, asks } | { kind: 'none', fight, words }.
@@ -59,7 +87,7 @@ export function reachPlan(S, e, id, options, { provokes = () => [], drop = () =>
   let asks = false;
   if (!got.ok) { got = chooseWalk({ options, near, probe: () => '', provokes }); asks = got.ok; }
   if (got.ok) return { kind: 'walk', hex: got.hex, key: got.key, cost: got.cost, provokers: got.provokers, asks };
-  const fight = !!S.encounter && inFight(S, e.id), name = objectName(o);
+  const fight = !!S.encounter && inFight(S, e.id), name = isPile(o) ? 'pile' : objectName(o);
   return { kind: 'none', fight, words: fight ? `The ${name.toLowerCase()} is too far to reach this turn.` : `There is no way to the ${name.toLowerCase()}.` };
 }
 
@@ -121,15 +149,17 @@ export function onDoorBody(S, o, at, screen) {
 
 // The usable objects a tap may mean, nearest first, each `{ id, name, how }`: 'cell' (a thing whose own cell was tapped) or 'door' (a thing on an edge, the finger near where it is drawn; `at` is the
 // finger's page point and `screen(h)` the page point of a hex). A door's flanking hexes are ordinary floor to walk to: only a finger on the door itself is a tap on the door.
+// A pile (#2410) is meant by a tap on its own cell too, if `piles` (a real tap) and the card has a row for it (`pileRow`; `dm`: the DM's screen).
 // A hero standing on a thing's cell, or over a door's edge, is under the finger of a tap on either: the caller offers the object beside the hero (#1918, 3).
 // #2332: on a step of a stair the hero can walk to (`canStop(hex)`), a door is meant only by a finger on the door as drawn (`onDoorBody`): beside it the tap is the step's.
-export function objectsTapped(S, e, { hex, at = null, screen = () => null, canStop = () => false }) {       // `hex.z`, where the renderer gives it, is the floor the tap met: an object on another level of the same column is not meant
+export function objectsTapped(S, e, { hex, at = null, screen = () => null, canStop = () => false, dm = false, piles = true }) {       // `hex.z`, where the renderer gives it, is the floor the tap met: an object on another level of the same column is not meant
   if (!hex || !e?.pos) return [];
   const G = gridOf(S.map), out = [];
   for (const o of S.map.objects ?? []) {
-    if (!usable(S, o)) continue;
+    const pile = isPile(o);
+    if (pile ? !(piles && pileRow(S, e, o.id, { dm })) : !usable(S, o)) continue;
     if (hex.z !== undefined && Math.abs(hex.z - (standOf(S, o)?.z ?? hex.z)) > STEP_MAX) continue;
-    if (!objectUses(S, e, o.id).length) continue;
+    if (!pile && !objectUses(S, e, o.id).length) continue;
     const seg = objectSegment(o, G), cells = objectHexes(o, G).map(cellKey);
     if (!seg) { if (o.at.q === hex.q && o.at.r === hex.r) out.push({ id: o.id, name: objectName(o), how: 'cell', d: 0 }); continue; }
     if (!at || !cells.includes(cellKey({ q: hex.q, r: hex.r }))) continue;
@@ -187,12 +217,13 @@ export function afterWalk(w, v) {
 }
 
 // #1955: why `afterWalk` dropped the use, in words, for the toast (`names`: { who, what } the hero's name and the object's, lower case). A dropped use is never silent: the second press walked, and the player is told what became of the use.
-export function dropWords(w, v, { who = 'The hero', what = 'object' } = {}) {
-  if (!v.hero?.pos) return `${who} is no longer on the map, so the ${what} was not used.`;
-  if (v.turn !== w.turn) return `The turn moved on before ${who} reached the ${what}, so it was not used.`;
-  if (v.now - w.at > (v.ttl ?? 30000)) return `${who} took too long to reach the ${what}, so it was not used.`;
+export function dropWords(w, v, { who = 'The hero', what = 'object', pile = false } = {}) {
+  const lost = pile ? 'nothing was picked up' : `the ${what} was not used`, it = pile ? lost : 'it was not used';       // #2410
+  if (!v.hero?.pos) return `${who} is no longer on the map, so ${lost}.`;
+  if (v.turn !== w.turn) return `The turn moved on before ${who} reached the ${what}, so ${it}.`;
+  if (v.now - w.at > (v.ttl ?? 30000)) return `${who} took too long to reach the ${what}, so ${it}.`;
   const at = v.hero.pos, same = (a, b) => a.q === b.q && a.r === b.r && (a.z ?? 0) === (b.z ?? 0);
-  if (same(at, w.from)) return `${who} did not move, so the ${what} was not used.`;
+  if (same(at, w.from)) return `${who} did not move, so ${lost}.`;
   if (same(at, w.hex)) return `${who} reached the ${what}, but there is nothing to do there now.`;
   return `${who} stopped short of the ${what}.`;
 }

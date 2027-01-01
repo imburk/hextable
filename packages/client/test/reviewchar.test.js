@@ -8,6 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pregens } from '../../rules/src/content/srd52/pregens.js';
 import { characterFile } from '../../rules/src/characterfile.js';
 import { compat, playingCopy } from '../../rules/src/compat.js';
+import { apply } from '../../rules/src/engine.js';
+import { newGame } from '../../rules/src/scenario.js';
 import { OFFER_FRAME_BYTES } from '../../server/src/tables.js';
 
 // The client imports the rules as ./shared, so the two are laid side by side in a temporary folder (as mycharacters.test.js does).
@@ -15,7 +17,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { acceptMessage, setAllow, allowAll, blockedBy, pieceWords, blocked, blockedWhy, carried, choiceWords, fgWords, offerLine, signerWords, answeredName, offerMeter, offerPayload, outcomeWords, parkedWords, reviewRows, sameWords, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
+const { acceptMessage, detailWords, freeHeroName, renameNew, setAllow, allowAll, blockedBy, pieceWords, blocked, blockedWhy, carried, choiceWords, fgWords, offerLine, signerWords, answeredName, offerMeter, offerPayload, outcomeWords, parkedWords, reviewRows, sameWords, usable } = await import(pathToFileURL(join(tmp, 'reviewchar.js')));
 
 const file = (over = {}, extra = {}) => {
   const r = characterFile({ cid: 'c'.repeat(22), sheet: { ...structuredClone(pregens[0].sheet), name: 'Kerrin', ...over }, born: { level: 1, how: 'built', by: 'self' }, ...extra });
@@ -156,4 +158,29 @@ test('Allow and Deny of carried pieces (B8): Deny until ticked, linked pieces ti
   assert.match(pieceWords('accepted', 'deny'), /without it/);
   assert.equal(pieceWords('waiting', 'deny'), 'It waits for the DM to decide.', 'nothing is refused before the DM decides (#2293)');
   assert.match(pieceWords('refused', 'deny'), /Not let in/);
+});
+
+test('one is for the DM and one needs help, two are and need (#2409)', () => {
+  const say = (m, a) => detailWords({ key: 'tiers', detail: `Of this character's ${m + a + 10} features and magic items, ${m} are for the DM to apply by hand and ${a} need some help.` }).split(', ')[1];
+  assert.equal(say(1, 1), '1 is for the DM to apply by hand and 1 needs some help.');
+  assert.equal(say(2, 11), '2 are for the DM to apply by hand and 11 need some help.');
+  assert.equal(say(21, 0), '21 are for the DM to apply by hand and 0 need some help.');
+  // The report's own sentence, for the SRD fighter.
+  assert.match(detailWords(compat(file(), table).find((x) => x.key === 'tiers')), /, 1 is for the DM to apply by hand and 1 needs some help\.$/);
+});
+
+test('a hero of a name already here is offered another, given by the sheet once they are in (#2409)', () => {
+  assert.equal(freeHeroName('Brenna', ['brenna']), 'Brenna 2');
+  assert.equal(freeHeroName('Brenna', ['Brenna', 'brenna 2']), 'Brenna 3');
+  assert.equal(freeHeroName('B'.repeat(40), ['B'.repeat(40)]).length, 40);
+  const s = newGame(5), had = new Set(Object.keys(s.entities)), heroes = () => Object.values(s.entities).filter((e) => e.kind === 'pc');
+  const want = { userId: 'pat', name: 'Brenna 2', had };
+  assert.equal(renameNew(want, heroes()), null, 'not in yet');
+  const dm = { role: 'dm', userId: 'dm' }, sheet = structuredClone(pregens[0].sheet);
+  const id = apply(s, { type: 'setSheet', sheet: { ...sheet, name: 'Brenna' } }, dm).events.find((e) => e.type === 'spawned').id;
+  s.entities[id].owner = 'pat';
+  const r = apply(s, renameNew(want, heroes()), dm);
+  assert.ok(r.ok, r.error);
+  assert.deepEqual([s.entities[id].name, s.entities[id].sheet.name, s.entities[id].owner], ['Brenna 2', 'Brenna 2', 'pat']);
+  assert.equal(s.entities.fighter.name, 'Brenna', 'the one who was here keeps theirs');
 });

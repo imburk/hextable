@@ -10,6 +10,9 @@
 #use-card button small { display: block; font-weight: 400; opacity: .8; }
 #use-card .off { opacity: .6; }
 #use-card .uc-x { position: absolute; top: 2px; right: 2px; min-height: 40px; min-width: 40px; padding: 0; text-align: center; font-size: 20px; background: none; border: 0; }
+#use-card .uc-list { display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow-y: auto; margin-bottom: 6px; }       /* #2410: a pile's things, a line each */
+#use-card .uc-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#use-card .uc-line button { flex: none; max-width: 60%; }
 #use-card .uc-why { margin: 6px 0 0; font-size: .9em; opacity: .85; }
 .ap-row.far { opacity: .7; }
 #use-card .armed { background: var(--accent, var(--panel-2)); color: var(--accent-ink, #fff); border-style: dashed; border-width: 2px; }
