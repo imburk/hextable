@@ -272,6 +272,9 @@ function doorWarnings(doc, G) {
   return out;
 }
 
+// One step of turning a thing on this grid (#2415): a sixth of a turn on hexes, a quarter on squares.
+export const turnStep = (G) => 360 / G.EDGES;
+
 // `daylight: true` on a level or a region: outdoors, its light the hour's (daylight.js). It takes the place of a `light`, so the two never stand together.
 function outdoors(x, what, bad) {
   if (x.daylight === undefined) return;
@@ -352,6 +355,11 @@ export function lintMap(doc, extra = []) {
     if (o.seg !== undefined && !(o.seg && point(o.seg.a) && point(o.seg.b))) bad.push(`Object "${o.id}" has a line that is not two points.`);
     if (def.kind === 'door' && o.edge === undefined && o.seg === undefined) bad.push(`Door "${o.id}" needs a ${G.word.one} edge or a line to stand on.`);
     if (def.kind !== 'door' && (o.edge !== undefined || o.seg !== undefined)) bad.push(`Object "${o.id}" stands in a ${G.word.one}, not on an edge.`);
+    // Which way a thing in a cell faces (#2415): degrees added to its model's own turn, in steps of the grid. Drawing only; left out is 0.
+    if (o.turn !== undefined) {
+      if (def.kind === 'door') bad.push(`Door "${o.id}" cannot be turned: it stands the way its ${G.word.one} edge or line runs.`);
+      else if (!(Number.isInteger(o.turn) && o.turn >= 0 && o.turn < 360 && o.turn % turnStep(G) === 0)) bad.push(`Object "${o.id}" is turned by something that is not a step of ${turnStep(G)} degrees, from 0 to ${360 - turnStep(G)}.`);
+    }
     if (o.key !== undefined && !text(o.key)) bad.push(`Object "${o.id}" has a key that is not a name.`);
     if (o.name !== undefined && !text(o.name)) bad.push(`Object "${o.id}" has a name that is not text.`);
     for (const l of o.links ?? []) {
@@ -476,7 +484,7 @@ export function lintMap(doc, extra = []) {
   if (doc.seen !== undefined) {
     const sn = doc.seen, okTiles = sn && typeof sn === 'object' && !Array.isArray(sn) && (sn.tiles === undefined || (sn.tiles && typeof sn.tiles === 'object' && Object.entries(sn.tiles).every(([l, cols]) => ids.has(l) && Array.isArray(cols) && cols.length <= MAP_LIMITS.tiles && cols.every((k) => typeof k === 'string' && COL.test(k)))));
     const okObjects = okTiles && (sn.objects === undefined || (sn.objects && typeof sn.objects === 'object' && Object.values(sn.objects).every((v) => typeof v === 'string')));
-    const okAt = okTiles && (sn.at === undefined || (sn.at && typeof sn.at === 'object' && !Array.isArray(sn.at) && Object.values(sn.at).every((v) => v && Number.isInteger(v.q) && Number.isInteger(v.r))));
+    const okAt = okTiles && (sn.at === undefined || (sn.at && typeof sn.at === 'object' && !Array.isArray(sn.at) && Object.values(sn.at).every((v) => v && Number.isInteger(v.q) && Number.isInteger(v.r) && (v.turn === undefined || (Number.isInteger(v.turn) && v.turn >= 0 && v.turn < 360)))));
     if (!okTiles || !okObjects || !okAt) bad.push('What the party has seen is not a record of tiles by level and of things by state and place.');
   }
   for (const check of extra) bad.push(...check(doc));
