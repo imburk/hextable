@@ -141,6 +141,73 @@ async function pass(browser, url, label, opts) {
   });
 }
 
+// ---------- a pile on the ground (#2410) ----------
+// The fighter drops a thing and steps away: a tap on the pile opens its card, and "Pick up" takes it. Then from three hexes off: the same tap, the card says the walk, and one more tap walks there and picks it up.
+async function pile(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage(); run.watch(page);
+      const shot = (n) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-pile-${n}.png` }) : null);
+      const THING = "Explorer's Pack";
+      const carried = () => state(page, (S, t) => (S.entities.fighter.gear ?? []).includes(t), THING);
+      let cell;
+      // The fighter, `d` hexes from the pile on a free cell it can walk back from; the camera over the pile; its page point.
+      const standOff = async (d) => {
+        await page.evaluate(async ([c, n]) => {
+          const { gridOf } = await import('./shared/grid.js'), h = window.hextable, s = h.state, G = gridOf(s.map);
+          const to = G.range(c, n).filter((x) => G.dist(x, c) === n && s.map.levels[0].tiles[`${x.q},${x.r}`] && !Object.values(s.entities).some((e) => e.pos && e.pos.q === x.q && e.pos.r === x.r));
+          for (const x of to) { h.act({ type: 'place', actor: 'fighter', to: { q: x.q, r: x.r, z: c.z } }); const p = h.state.entities.fighter.pos; if (p.q === x.q && p.r === x.r) break; }
+          h.select('fighter');
+          const R = h.R, w = G.toWorld(c); R.cam.x = w.x; R.cam.z = w.z; R.cam.goal = null; R.cam.dist = 22;
+        }, [cell, d]);
+        await viewStill(page);
+        const pt = await page.evaluate((c) => window.hextable.R.screenOf(c), cell);
+        if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`the pile is not where a tap can reach it: ${JSON.stringify(pt)}`);
+        return pt;
+      };
+      const card = () => page.evaluate(() => { const c = document.getElementById('use-card'), r = c.getBoundingClientRect(); return { hidden: c.hidden, text: c.textContent.replace(/\s+/g, ' ').trim(), low: [...c.querySelectorAll('button')].filter((b) => b.getBoundingClientRect().height < 40).length, on: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight }; });
+      const press = (sel) => (touch ? page.locator(sel).tap() : page.locator(sel).click());
+      const drop = async () => {
+        await page.evaluate((t) => window.hextable.act({ type: 'drop', actor: 'fighter', item: t }), THING);
+        await wait(page, () => window.hextable.state.map.objects.some((o) => o.def === 'pile'));
+        cell = await state(page, (S) => { const o = S.map.objects.find((x) => x.def === 'pile'); return { q: o.at.q, r: o.at.r, z: S.entities.fighter.pos.z }; });
+      };
+
+      await run.do('the fighter drops a thing and steps beside it: a tap on the pile shows it with Pick up, and that takes it', async () => {
+        await open(page, url); await playSolo(page);
+        await closeMenu(page);
+        await drop();
+        const pt = await standOff(1);
+        await tapAt(page, touch, pt.x, pt.y);
+        await wait(page, () => !document.getElementById('use-card').hidden);
+        const c = await card();
+        if (!/Items on the ground/.test(c.text) || !c.text.includes(`${THING}Pick up`) || /walk \d/.test(c.text)) throw new Error(`card says: ${c.text}`);
+        if (c.low || !c.on) throw new Error(`the card: ${JSON.stringify(c)}`);
+        await shot('1-reach');
+        await press('#use-card [data-verb^="pick:"]');
+        await wait(page, () => document.getElementById('use-card').hidden && !window.hextable.state.map.objects.some((o) => o.def === 'pile'));
+        if (!(await carried())) throw new Error('the thing is not carried');
+      });
+
+      await run.do('from three hexes off the card says the walk, and Pick up walks there and takes it', async () => {
+        await drop();
+        const pt = await standOff(3);
+        await tapAt(page, touch, pt.x, pt.y);
+        await wait(page, () => !document.getElementById('use-card').hidden);
+        const c = await card();
+        if (!c.text.includes(THING) || !/walk \d+ ft first/.test(c.text) || !/Walk there first/.test(c.text)) throw new Error(`card says: ${c.text}`);
+        if (c.low || !c.on) throw new Error(`the card: ${JSON.stringify(c)}`);
+        await shot('2-far');
+        await press('#use-card [data-verb^="pick:"]');
+        await wait(page, () => !window.hextable.state.map.objects.some((o) => o.def === 'pile'), null, 15000);
+        if (!(await carried())) throw new Error('the thing is not carried');
+        if (!(await page.evaluate(() => document.getElementById('use-card').hidden))) throw new Error('the card is still open');
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 // ---------- the row that asks waits visibly for its second tap (#1926) ----------
 // A hosted table: the DM selects the hero a player plays and taps Pull on a lever's card. The first tap only asks ("<player> plays <hero>"); the row itself says "Tap again: ..." (armed) and nothing moves; the same row again walks and pulls.
 async function hosted(browser, url, label, dmOpts, plOpts) {
@@ -307,6 +374,8 @@ export default async function (browser, url) {
   await pass(browser, url, 'a lever three hexes away is used in two taps at 1280x800', { viewport: { width: 1280, height: 800 } });
   await pass(browser, url, 'a lever three hexes away is used in two taps at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const DESK = { viewport: { width: 1280, height: 800 } }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+  await pile(browser, url, 'a pile on the ground is picked up from a tap on it at 1280x800', DESK);
+  await pile(browser, url, 'a pile on the ground is picked up from a tap on it at 390x844 with touch', PHONE);
   await hosted(browser, url, 'a use row that asks shows it waits for the second tap at 1280x800', DESK, DESK);
   await hosted(browser, url, 'a use row that asks shows it waits for the second tap at 390x844 with touch', PHONE, PHONE);
 }
