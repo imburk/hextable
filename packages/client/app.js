@@ -4343,7 +4343,7 @@ $('dm-fly').parentElement.after(bondRow);
 const compRow = document.createElement('div');
 compRow.className = 'row'; compRow.id = 'dm-comp-row'; compRow.hidden = true;
 compRow.innerHTML = `<label class="assign">Companion of... <select id="dm-comp-to"></select></label>
-  <select id="dm-comp-kind" aria-label="What kind of companion">${$('dm-bond-kind').innerHTML}</select><button type="button" id="dm-comp">Make companion</button>`;
+  <label class="assign">as a <select id="dm-comp-kind" aria-label="What kind of companion">${$('dm-bond-kind').innerHTML}</select></label><button type="button" id="dm-comp">Make companion</button>`;
 $('dm-rename-row').after(compRow);
 let bondSig = '';
 function syncBond(picked) {
@@ -4678,7 +4678,7 @@ const RP = initReactionPrompt({ act, state: () => shownState(S), isDM, undo: () 
   bring: (id, px) => { rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // #1824: on a phone the creature a question speaks of is brought into the map above its card
   hush: () => { if (answersAsk() && $('toast').textContent !== askedWords()) { clearTimeout(toastTimer); $('toast').hidden = true; } } });       // #1824: a toast left from the aim does not stand over a question; #2026: `undo` is the desk bar's Undo, the one control left while a question waits
 // The card for typed dice (dicein.js; outside dice, stage O3): beside the reaction card, which leaves a question for dice alone.
-const DI = initDiceIn({ act, state: () => shownState(S), isDM, solo: () => !!T?.solo, deskForm, links: () => window.hextable?.links, undo: () => T?.undo?.(), told: (words) => toast(words, true, 6000),
+const DI = initDiceIn({ act, state: () => shownState(S), isDM, solo: () => !!T?.solo, deskForm, refolded: () => refresh(), links: () => window.hextable?.links, undo: () => T?.undo?.(), told: (words) => toast(words, true, 6000),
   against: (id) => (S?.entities[id] ? { name: shownName(S, S.entities[id]), ac: acShown(S, S.entities[id], isDM()).ac } : null),
   name: (id) => (S?.entities[id] ? shownName(S, S.entities[id]) : undefined), line: (ev) => describe(ev)?.[0],
   bring: (id, px) => { if (innerWidth > 600 && id) return; rpInset = id ? px : 0; sizeDock(); if (id) R.focus(id); },       // on a phone the creature the roll is about is brought into the map above the card; a desk's card stands aside

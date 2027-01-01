@@ -764,7 +764,7 @@ export function initDrawer({ prefs, state, isDM, selected = () => null, change =
   // ---- the table's state: hide under a question, announce a turn, keep the place ----
   function sync(S) {
     const was = held;
-    held = !!(S && (S.prompt || S.pending)) && !standing;       // a reaction question is above the menu and is answered first; what stands beside the map stays, and the card stands clear of it (#2345)
+    held = !!(S && (S.prompt || S.pending)) && !standing && !document.querySelector?.('#di.di-folded');       // #2430: a dice question folded to its line holds nothing       // a reaction question is above the menu and is answered first; what stands beside the map stays, and the card stands clear of it (#2345)
     if (held && !was) fold();                      // it folds, and does not come back by itself once the question is answered
     if (standing && S && !S.encounter) close(false);      // #2345: what opened by itself for the fight goes with it
     paint();

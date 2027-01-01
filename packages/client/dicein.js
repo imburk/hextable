@@ -336,7 +336,7 @@ export function initDiceIn(ctx) {
     if (!b || b.disabled || !q) return;
     const d = b.dataset;
     if (d.do === 'undo') { if (q.desk) ctx.undo?.(); return; }      // not armed: it answers nothing
-    if (d.do === 'fold' || d.do === 'unfold') { folded = d.do === 'fold' ? keyOf(q) : ''; draw(true); return; }      // it answers nothing; the clock runs on
+    if (d.do === 'fold' || d.do === 'unfold') { folded = d.do === 'fold' ? keyOf(q) : ''; draw(true); ctx.refolded?.(); return; }      // it answers nothing; the clock runs on
     if (d.do === 'open') { opened = keyOf(q); draw(true); return; }
     if (performance.now() < armedAt) return;
     if (entry && !sent) {
