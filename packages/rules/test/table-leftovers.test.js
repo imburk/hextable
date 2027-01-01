@@ -31,5 +31,8 @@ test('Undo words for a use say what was done, and the DM\'s own tap credits no h
   const dm = describeStep({ ...action, byDM: true }, res.events, before, s);
   assert.equal(dm.label, 'The wooden door was opened');
   assert.equal(describeStep(action, res.events, before, s).label, `${hero.name} opened the wooden door`);
-  assert.doesNotMatch(dm.shown ?? '', /door/, 'players are told what they were told before');
+  assert.doesNotMatch(dm.shown ?? '', /door/, 'players are told nothing of what it was');
+  // #2441: nor is a hero said to have done what the DM did.
+  assert.equal(dm.shown, 'Something on the map was changed');
+  assert.equal(describeStep(action, res.events, before, s).shown, `${hero.name} used something`);
 });
