@@ -602,3 +602,20 @@ test("shop edit: reveal all shows every hidden line still on the shelf in one st
   assert.deepEqual([line("canary-orb").hidden, line("own-a").hidden, line("own-b").hidden], [undefined, undefined, true]);
   no(apply(s, { type: "shopEdit", shop, reveal: "all" }, DM), "Nothing on the shelf is hidden.");
 });
+
+test("a player is sent the haggle wait of their own characters over shown lines, until the day is up (#2435)", () => {
+  const s = table(), shop = outfitter(s);
+  ok(apply(s, { type: "showShop", shop, to: "all" }, DM));
+  const haggle = (who, line) => ok(apply(s, { type: "quote", shop, for: who, line, check: { skill: "persuasion", dc: 40 } }, DM));
+  const waits = (viewer) => viewShops(s, viewer)[0].mustWait;
+  assert.equal(waits(PAT), undefined, "none is not sent at all");
+  const owned = (p) => Object.values(s.entities).find((e) => e.side === "party" && e.owner === p.userId).id;
+  const mine = owned(PAT), theirs = owned(KIM), until = s.clock + 1440;
+  haggle(mine, "rope"); haggle(theirs, "longsword");
+  s.shops[0].waits[`${mine}:canary-orb`] = until;          // a line put out of sight after its haggle
+  assert.equal(Object.keys(s.shops[0].waits).length, 3, "the engine holds all three");
+  assert.deepEqual(waits(PAT), [{ for: mine, line: "rope", until }]);
+  assert.deepEqual(waits(KIM), [{ for: theirs, line: "longsword", until }]);
+  ok(apply(s, { type: "advanceTime", minutes: 1440 }, DM));
+  assert.equal(waits(PAT), undefined, "the day is up");
+});
