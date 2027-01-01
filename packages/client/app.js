@@ -67,7 +67,7 @@ import { initActionPanel, restOpenFor, findWords, playsIt, reachWords, blockedDo
 import { partsEndWords } from './shared/durations.js';
 import { initAskRoll } from './askroll.js';
 import { initGivePanel, spawnHint, pinWords, removeAsk, canRename, renameAction } from './givepanel.js';
-import { initCompanions, isSummon, orderText } from './companions.js';
+import { initCompanions, isSummon, orderText, companionBond, defaultCompanionKind, ownerWords } from './companions.js';
 import { initFormation, initLeadAsks, formationWhy, leads, whyNoFormation, followersOf, leadAction, lastShape, rememberShape } from './formation.js';
 import * as GM from './groupmove.js';       // #1761: the party walks to a tapped hex together
 import { initDrawer } from './drawer.js';
@@ -4343,8 +4343,20 @@ $('dm-fly').parentElement.after(bondRow);
 const compRow = document.createElement('div');
 compRow.className = 'row'; compRow.id = 'dm-comp-row'; compRow.hidden = true;
 compRow.innerHTML = `<label class="assign">Companion of... <select id="dm-comp-to"></select></label>
-  <label class="assign">as a <select id="dm-comp-kind" aria-label="What kind of companion">${$('dm-bond-kind').innerHTML}</select></label><button type="button" id="dm-comp">Make companion</button>`;
+  <label class="assign">as a <select id="dm-comp-kind" aria-label="What kind of companion"><option value="mount">Mount</option>${$('dm-bond-kind').innerHTML}</select></label><button type="button" id="dm-comp">Make companion</button>`;
 $('dm-rename-row').after(compRow);
+// #2433: once bound, the same place says whose it is, with Free beside it.
+const ownRow = document.createElement('div');
+ownRow.className = 'row'; ownRow.id = 'dm-comp-owner'; ownRow.hidden = true;
+ownRow.innerHTML = '<span id="dm-comp-of"></span><button type="button" id="dm-comp-free">Free</button>';
+compRow.after(ownRow);
+let compFor = '';
+// The kind is set when the creature or the master changes, so the DM's own choice stands over updates.
+function syncCompKind(picked) {
+  const master = S.entities[$('dm-comp-to').value], key = `${picked?.id}:${master?.id}`;
+  if (key !== compFor) { compFor = key; $('dm-comp-kind').value = defaultCompanionKind(picked, master); }
+}
+$('dm-comp-to').onchange = () => syncCompKind(S.entities[selId]);
 let bondSig = '';
 function syncBond(picked) {
   const masters = Object.values(S.entities).filter((x) => x.id !== picked?.id && !x.dead && !x.bond && !x.hidden);
@@ -4355,6 +4367,9 @@ function syncBond(picked) {
   $('dm-bond').disabled = !picked || bound || picked.kind === 'pc' || !masters.length;
   $('dm-bond-free').disabled = !bound;
   compRow.hidden = $('dm-bond').disabled;
+  if (!compRow.hidden) syncCompKind(picked);
+  ownRow.hidden = !bound;
+  if (bound) $('dm-comp-of').textContent = ownerWords(S, picked);
   bondRow.title = bound ? `${picked.name} is ${S.entities[picked.bond.to]?.name ?? 'someone'}'s ${picked.bond.kind}.` : '';
   bondRow.dataset.bond = bound ? picked.bond.to : '';
 }
@@ -4364,9 +4379,9 @@ $('dm-bond').onclick = () => {
 };
 $('dm-comp').onclick = () => {
   const e = S.entities[selId], to = $('dm-comp-to').value;
-  if (e && to) act({ type: 'bond', actor: e.id, to, kind: $('dm-comp-kind').value });
+  if (e && to) act({ type: 'bond', actor: e.id, to, ...companionBond($('dm-comp-kind').value) });
 };
-$('dm-bond-free').onclick = () => { const e = S.entities[selId]; if (e?.bond) act({ type: 'bond', actor: e.id, to: null }); };
+$('dm-bond-free').onclick = $('dm-comp-free').onclick = () => { const e = S.entities[selId]; if (e?.bond) act({ type: 'bond', actor: e.id, to: null }); };
 $('dm-fly').onclick = () => { const e = S.entities[selId]; if (e) act({ type: 'setSpeed', actor: e.id, mode: 'fly', feet: e.speeds?.fly ? 0 : 60 }); };
 $('dm-engage-range').onchange = (ev) => held('engageRange', +ev.target.value);
 $('dm-passive').onchange = (ev) => held('passiveFind', ev.target.value);

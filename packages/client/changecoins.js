@@ -14,7 +14,7 @@ export const changeAction = (actor, form, shop) => ({ type: 'exchange', actor, f
 export const fewestAction = (actor, shop) => ({ type: 'exchange', actor, fewest: true, ...(shop ? { shop } : {}) });
 // "50 GP become 5 PP; 7 GP stay", or why nothing would change. `ok` is false then.
 export function changeSays(purse, form) {
-  if (!form.from) return { words: 'There are no coins to change.', ok: false };
+  if (!form.from) return { words: 'No coins to change.', ok: false };
   if (String(form.n).trim() === '') return { words: 'Type how many.', ok: false };
   const n = Number(form.n), r = exchange(purse, form.from, n, form.to);
   if (!r.ok) return { words: r.error, ok: false };
@@ -31,7 +31,7 @@ export const changedWords = (ev, n) => `${n(ev.id)} changes ${formatCoins(ev.tak
 // What the line says now. `refused` and `fewRefused`: the table's own reason why not, where it has one beyond the sums (not at the shop, down).
 function shown(purse, typed, { refused = '', fewRefused = '' } = {}) {
   const form = changeForm(purse, typed), a = changeSays(purse, form), b = fewestSays(purse);
-  const says = refused || a.words, few = fewRefused || b.words;
+  const says = (form.from && refused) || a.words, few = fewRefused || b.words;
   return { form, says, go: a.ok && !refused, few: few === says || !form.from ? '' : few, fewGo: b.ok && !fewRefused };
 }
 // The line as HTML. `p` keeps the ids apart where two are on the page.

@@ -127,3 +127,17 @@ test('#2430: no "Mount..." row where nothing of the side is larger than the crea
   assert.deepEqual(C.mountCandidates(s, s.entities[horse]), []);
   assert.equal(mounts(horse).length, 0, 'the horse has nobody large enough');
 });
+
+test('"Companion of...": a horse is offered as a mount that dies at 0, its owner is named, and a DM\'s bond has no Dismiss (#2433)', () => {
+  const s = table(), ven = s.entities.ven;
+  ok(apply(s, { type: 'spawn', monster: 'riding-horse', at: { q: ven.pos.q, r: ven.pos.r + 1 } }, DM));
+  const horse = Object.values(s.entities).find((e) => e.tpl === 'riding-horse');
+  assert.equal(C.defaultCompanionKind(horse, ven), 'mount');
+  assert.equal(C.defaultCompanionKind({ size: 'tiny' }, ven), 'familiar');
+  assert.equal(C.defaultCompanionKind({ tpl: 'wolf', size: 'medium' }, ven), 'pet');
+  ok(apply(s, { type: 'bond', actor: horse.id, to: 'ven', ...C.companionBond('mount') }, DM));
+  assert.equal(s.entities[horse.id].bond.at0, 'dies');
+  assert.equal(C.ownerWords(s, s.entities[horse.id]), `Companion of ${ven.name} (mount)`);
+  const rows = C.companionRows(s, s.entities.ven, none);
+  assert.ok(!rows.features.some((r) => r.op === 'dismiss'), 'nothing here can be dismissed');
+});
