@@ -209,3 +209,25 @@ test('what goes with a hero who is not in this fight is not offered, nor a compa
   const who = ['fighter', 'rogue', 'cleric'];
   assert.deepEqual(FH.takeable(s, fightChoices(s, who), who).flat().map((e) => e.id), [free.id]);
 });
+
+test('on a navigation map a creature at no pin is listed unticked, one added where the party stands ticked, one of another pin not listed (#2409)', () => {
+  const { s, ok } = game();
+  const add = (monster, r) => { ok({ type: 'spawn', monster, at: { q: 0, r } }); return Object.values(s.entities).at(-1); };
+  const loose = add('wolf', 3);                                    // the party at no pin
+  ok({ type: 'jump', pin: 'p-tavern' });
+  const near = add('goblin-warrior', 6), far = add('goblin-warrior', 9);
+  s.world.at[far.id] = 'elsewhere';
+  const choices = fightChoices(s), list = FH.takeable(s, choices);
+  assert.deepEqual(list.map((g) => g[0].id), [loose.id, near.id]);
+  assert.deepEqual(list.map((g) => FH.startsTicked(s, choices, g)), [false, true]);
+  s.journey = {}; assert.equal(FH.startsTicked(s, choices, [loose]), true, 'the road has no pins');
+});
+
+test('a rider on the companion of a master that is dead is not offered with it (#2409)', () => {
+  const { s, ok } = game();
+  ok({ type: 'jump', pin: 'p-tavern' });
+  const add = (monster, r) => { ok({ type: 'spawn', monster, at: { q: 0, r } }); return Object.values(s.entities).at(-1); };
+  const master = add('goblin-warrior', 3), pet = add('wolf', 6), rider = add('goblin-warrior', 9), free = add('wolf', 12);
+  pet.bond = { to: master.id }; master.dead = true; rider.riding = { on: pet.id }; pet.rider = rider.id;
+  assert.deepEqual(FH.takeable(s, fightChoices(s)).flat().map((e) => e.id), [free.id]);
+});

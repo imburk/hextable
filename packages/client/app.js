@@ -1518,6 +1518,7 @@ function onUpdate(state, events, fresh) {
   ASKS.feed(events, fresh); ASKS.sync();
   SC.events(events);
   AP.updated(events);
+  RC.updated();
   if (first || (events ?? []).some((ev) => S.entities[ev.actor ?? ev.id]?.side === 'party')) { placeLook = null; $('adv-chip').hidden = true; }      // #2055: the party's next action plays
   // #1255: a Hit Die spent at an open Short Rest says what it rolled, whoever's it was (the creature's player, or the DM in solo).
   for (const ev of events) {
@@ -3053,7 +3054,8 @@ function renderDM() {
 
 // A character offered to the table server (portable characters, P8): the player's choice and report, and the DM's review.
 const SO = initSendOff({ getT: () => T, getState: () => S, leave: (kept) => reallyLeave(kept), toast: (text, ms = 6000) => toast(text, false, ms), twoTap });       // a character taken home (sendoff.js)
-const RC = initReviewChar({ getT: () => T, levelControl: () => levelControl('setup'), toast: (text) => toast(text, false, 6000) });
+const RC = initReviewChar({ getT: () => T, levelControl: () => levelControl('setup'), toast: (text) => toast(text, false, 6000),
+  heroes: () => Object.values(S?.entities ?? {}).filter((e) => e.kind === 'pc'), rename: (action) => (skipping() ? 'busy' : act(action)) });
 
 // Characters people bring (#757). The offers wait in `S.offers` (the DM's alone). Each is a row under the player's "has no character" line: who offered what, a way to
 // read the sheet, the tick for a history nobody vouches for (under `own-trusted`, the default), a note, and Admit or Decline. What the DM has typed or ticked is kept in

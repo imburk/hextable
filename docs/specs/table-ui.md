@@ -2447,3 +2447,8 @@ Revivify, Raise Dead, Resurrection and True Resurrection are aimed at the dead (
 
 - DM tools has a row "Shops and loot" under "Atlas and travel". It opens the "Scenes and handouts" screen with its Shops part at the top. The screen, its name and its sections are as they were.
 - **A tap on a closed door beside the hero offers it (#2402, 4).** A player can be sent a door before the floor on the side it is written on. `objectuse.js` `standOf` then takes the other cell the door flanks, so the card and the far rows offer what the sheet does; before, the tap did nothing or said the door was worked from elsewhere.
+
+## Build notes: two heroes of one name (#2409)
+
+- The DM's review of an arriving character whose name a hero here has offers another, filled in ("Brenna 2"). The DM may change it, or clear it to keep the same. Once the hero is in, the DM's page sends `setSheet` with the new name: a hero's name is on its sheet.
+- It is a second step: one Undo takes back the name, a second the arrival. The player's outcome card still says the name in the file. Not kept if the DM's page is loaded again between Accept and the hero's arrival.

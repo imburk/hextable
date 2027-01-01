@@ -108,7 +108,7 @@ test("the site left: the living taken along are back where they stood, as they a
   const g = atPort(table()), { s, ok, add } = g;
   const a = add("goblin-warrior"), b = add("goblin-warrior", { hidden: true }), d = add("wolf");
   const was = [a.id, b.id].map((id) => ({ ...s.entities[id].pos }));
-  s.world.at = { ...s.world.at, [a.id]: "p-tavern" };
+  assert.equal(pinOf(s, a.id), "p-tavern"); delete s.world.at[b.id];          // one at a pin and one at none (#2409)
   ok({ ...SITE, take: [a.id, b.id, d.id], foes: [{ monster: "wolf" }] }); const site = s.place;
   won(g);
   s.entities[a.id].hp = 2; s.entities[d.id].hp = 0; s.entities[d.id].dead = true;
@@ -147,4 +147,27 @@ test("off a fight by the road, those taken are back on it; teleported or forgott
   s.journey = null; ok({ type: "loadMap", node: "port" });                         // the journey closed under them, as a teleport off the road closes it
   const ev = ok({ type: "forgetPlace", node: site });
   assert.ok(of(ev, "manual").some((e) => e.partial && e.name === "Taken along" && e.text.includes(a.name)));
+});
+
+// #2409: a creature added on a navigation map stands at the party's pin, so it does not go with the party to every other one.
+test("a creature added on a navigation map takes the pin all of the party there stand at; split or at none, none", () => {
+  const { s, ok, add } = atPort(table());
+  const here = add("goblin-warrior"), lurks = add("wolf", { hidden: true });
+  assert.deepEqual([pinOf(s, here.id), pinOf(s, lurks.id)], ["p-tavern", "p-tavern"]);
+  ok({ type: "place", who: ["rogue"], node: "port", pin: null });
+  assert.equal(pinOf(s, add("goblin-warrior").id), null, "one hero at none: split");
+  ok({ type: "place", who: PARTY, node: "port", pin: null });
+  assert.equal(pinOf(s, add("goblin-warrior").id), null, "all at none");
+  ok({ ...SITE }); assert.equal(pinOf(s, add("goblin-warrior").id), null, "a battle map has no pins");
+});
+
+test("a companion already dead stays where it lies when its master is taken along (#2409)", () => {
+  const { s, ok, add } = atPort(table());
+  const master = add("goblin-warrior"), pet = add("wolf"), live = add("wolf");
+  for (const x of [pet, live]) x.bond = { to: master.id };
+  pet.dead = true; pet.hp = 0;
+  const was = { ...pet.pos };
+  ok({ ...SITE, take: [master.id] });
+  assert.ok(s.entities[master.id] && s.entities[live.id] && !s.entities[pet.id]);
+  assert.deepEqual([s.parked.port.entities[pet.id].pos, pinOf(s, pet.id)], [was, "p-tavern"]);
 });

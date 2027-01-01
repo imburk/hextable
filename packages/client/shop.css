@@ -25,7 +25,7 @@ button.sh-place { width: 100%; min-height: 44px; display: flex; align-items: cen
 .sh-buy { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
 .sh-step { display: flex; align-items: center; gap: 4px; } .sh-step b { min-width: 28px; text-align: center; } .sh-step button { min-width: 48px; min-height: 48px; font-size: 20px; padding: 0; background: var(--panel-solid); }
 .sh-go { flex: 1; min-height: 48px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
-.sh-why { margin: 8px 0 0; font-weight: 600; }
+.sh-why, .sh-failed { margin: 8px 0 0; font-weight: 600; }
 #shop-toast { position: fixed; z-index: 5; left: 50%; transform: translateX(-50%); top: calc(max(10px, var(--safe-t)) + 58px); width: max-content; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; background: var(--panel-solid); border: 2px solid var(--accent); border-radius: var(--radius); font-weight: 600; box-shadow: 0 4px 20px #0006; }
 #shop-toast button { min-height: 44px; min-width: 44px; } #shop-look { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
 #menu-shops { display: contents; } #menu-shops[hidden] { display: none; }

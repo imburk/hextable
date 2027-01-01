@@ -47,9 +47,14 @@ export function takeable(S, choices, who = null) {
   if (!choices || !S.map?.holding) return [];
   const here = S.entities, set = [...(who ?? Object.values(here).filter((e) => e.side === 'party').map((e) => e.id)), ...(S.journey?.travellers ?? []).filter((id) => Object.hasOwn(here, id))];
   const gone = goingWith(here, set).ids ?? new Set(set), pin = (id) => (S.journey ? null : S.world?.at?.[id] ?? null);
-  // Not those that hold on to a hero, in this fight or not (a horse a hero at another pin rides), nor a companion of a master that is dead: the engine would bring the hero, or refuse.
-  const held = new Set(linked(Object.values(here)).filter((g) => g.some((e) => e.side === 'party' || gone.has(e.id))).flat().map((e) => e.id));
-  return linked(Object.values(here).filter((e) => e.side !== 'party' && !e.dead && !held.has(e.id) && !here[e.bond?.to]?.dead)).filter((g) => g.some((e) => [null, choices.pin].includes(pin(e.id))));
+  // Not those that hold on to a hero, in this fight or not (a horse a hero at another pin rides), nor a living companion of a master that is dead or who rides it: the engine would bring the hero, or refuse.
+  const held = new Set(linked(Object.values(here)).filter((g) => g.some((e) => e.side === 'party' || gone.has(e.id) || (!e.dead && here[e.bond?.to]?.dead))).flat().map((e) => e.id));
+  return linked(Object.values(here).filter((e) => e.side !== 'party' && !e.dead && !held.has(e.id))).filter((g) => g.some((e) => [null, choices.pin].includes(pin(e.id))));
+}
+// Whether a group of `takeable` starts ticked: on a navigation map one with no pin, or only at another, does not (#2409). The road and a scene map have no pins.
+export function startsTicked(S, choices, group) {
+  if (S.journey || S.world?.nodes?.[S.place]?.kind !== 'nav') return true;
+  return group.some((e) => { const pin = S.world.at?.[e.id] ?? null; return pin !== null && pin === choices.pin; });
 }
 export const takeName = ([head, ...rest]) => (rest.length ? `${head.name}, with ${rest.map((e) => e.name).join(' and ')}` : head.name);
 export const takesText = (groups) => `Takes along: ${groups.map(takeName).join(groups.some((g) => g.length > 1) ? '; ' : ', ') || 'nobody'}`;

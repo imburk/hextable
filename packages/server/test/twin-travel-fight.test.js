@@ -178,3 +178,21 @@ for (const where of ["the road", "the city plan"]) {
     for (const who of ["Pat", "Sam"]) assert.ok(!/giant.spider|"took"/i.test(JSON.stringify(res.hidden.raw[who])));
   });
 }
+
+// #2409: a creature added on a navigation map takes the party's pin. Nothing a player is sent tells of a hidden one's.
+for (const state of ["alive", "dead", "gone"]) {
+  test(`the pin of a hidden creature added on a navigation map (${state}) is in nothing a player is sent, as the party comes and goes (twin)`, () => {
+    let was = null;
+    const add = (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 0, r: 3 }, hidden: true }); return Object.values(w.state.entities).find((e) => e.tpl === "goblin-warrior"); };
+    const drop = (w, id) => { delete w.state.entities[id]; delete w.state.world.at[id]; };
+    const res = twin({ ...base({ at: "port", edit: (p) => p.nodes.find((n) => n.id === "port").pins.push({ id: "p-gate", at: [300, 300], name: "The gate" }) }), steps: [
+      dm({ type: "jump", pin: "p-gate" }), { by: "Sam", act: { type: "say", as: "cleric", text: "On we go." } }, dm({ type: "jump", pin: "p-tavern" }),
+      dm({ type: "advanceTime", minutes: 10 }), { by: "Pat", send: { t: "history", types: ["spawned", "arrived", "jumped", "manual"] } },
+    ] }, {
+      hide: (w) => { const e = add(w); was = w.state.world.at[e.id]; if (state === "dead") { e.hp = 0; e.dead = true; } if (state === "gone") drop(w, e.id); },
+      plain: (w) => { drop(w, add(w).id); },
+    });
+    assert.equal(was, "p-tavern", "the hidden case happened: it was added at the party's pin");
+    for (const who of ["Pat", "Sam"]) assert.ok(res.hidden.raw[who].some((m) => JSON.stringify(m).includes('"markers"')), "they were sent where the party is");
+  });
+}
