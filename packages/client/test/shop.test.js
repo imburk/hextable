@@ -2,7 +2,7 @@
 // and the view a player is sent of them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -370,3 +370,18 @@ test('an unanswered haggle ask is kept for the window and the seat, and dropped 
   }
   const off = SH.askStore(null, 'pat'); off.add('k', {}); assert.ok(off.has('k'), 'with no storage it is kept while the page is');
 });
+
+// #2447: the DM's unanswered asks are listed under "Waiting for you" from what the window keeps, so a page loaded again says them.
+test('a haggle still waiting is listed for the DM after a reload', () => {
+  const { s, shop } = table(), n = (x) => s.entities[x].name, mem = new Map();
+  const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  SH.askStore(storage, 'dm').add(`${shop}:longsword:fighter`, { shop, line: 'longsword', who: 'fighter', skill: 'persuasion', mark: SH.answerMark(s.shops[0], 'longsword', 'fighter', s.clock) });
+  const again = () => SH.askLines(SH.askStore(storage, 'dm'), s, n);       // the page loaded again
+  assert.deepEqual(again().map((a) => [a.key, a.shop, a.who, a.line, a.text]), [[`${shop}:longsword:fighter`, shop, 'fighter', 'longsword', `${n('fighter')} asks to haggle over Longsword at the Outfitter (Persuasion).`]]);
+  assert.deepEqual(SH.askLines(SH.askStore(storage, 'dm'), { ...s, encounter: {} }, n), [], 'no fight has a shop to open');
+  assert.deepEqual(SH.askLines(SH.askStore(storage, 'dm'), { ...s, shops: [] }, n), [], 'the shop is gone');
+  const app = readFileSync(join(here, '..', 'app.js'), 'utf8');
+  assert.match(app, /items\.push\(\.\.\.SHOP\.waiting\(\)\.map\(/);
+  assert.match(app, /kind === 'haggle'\) SHOP\.look\(id\)/);
+});
+

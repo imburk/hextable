@@ -2234,6 +2234,7 @@ function waitItems() {
   if (isDM()) {
     for (const p of (T.lobby?.pending ?? [])) items.push({ text: `${p.name} is waiting to join`, short: `${p.name} asks to join`, label: 'Let in', act: `in:${p.id}` });
     items.push(...offersWait());       // #2109
+    items.push(...SHOP.waiting().map((a) => ({ text: a.text, short: a.short, label: 'Look', act: `haggle:${a.key}` })));       // #2447: a haggle asked and not answered, after a reload too
     if (S.conclusion && S.conclusion.published === false) items.push({ text: 'A fight is over and its rewards are not settled', short: 'rewards to settle', label: 'Settle', act: 'rewards' });
     for (const r of roomsNearParty(S)) items.push({ text: `The party is close to ${r.name}, which the players have not been shown`, short: `${r.name} is close and not shown`, label: 'Reveal', act: `reveal:${r.id}` });       // #2035: open floor between, no door: the engine shows nothing until one stands beside it
   } else {
@@ -3015,7 +3016,7 @@ function renderDM() {
   QE.sync(S, selId); WT.sync(S); OS.sync(S);
   $('dm-solo').hidden = !T.solo;
   const lb = T.lobby || { members: [], pending: [] }, table = $('dm-table');
-  const owed = lb.pending.length + (S.conclusion && S.conclusion.published === false ? 1 : 0) + offersWait().length + TD.due();       // players waiting to be let in, characters offered, and rewards waiting to be settled
+  const owed = lb.pending.length + SHOP.waiting().length + (S.conclusion && S.conclusion.published === false ? 1 : 0) + offersWait().length + TD.due();       // players waiting to be let in, characters offered, and rewards waiting to be settled
   $('dm-badge').hidden = !owed; $('dm-badge').textContent = owed; badgeWords();
   // #2293: an arrival, an offered character or a copy request is said once, after whatever else this update says of it.
   { const news = T.solo ? '' : HC.arrivals(S.todo?.cards ?? []); if (news) setTimeout(() => toast(news, true, 6000), 0); }
@@ -4240,6 +4241,7 @@ $('waiting-list').addEventListener('click', (ev) => {
   else if (kind === 'rewards') { foldMenu(); $('dm-rewards-open').click(); }
   else if (kind === 'reveal') { const a = revealAction(S, id); if (a) act(a); }       // #2035: the Rooms and foes list's own action
   else if (kind === 'ho') { foldMenu(); HO.open(id); }
+  else if (kind === 'haggle') SHOP.look(id);
   else if (kind === 'sheet') { select(id); D.open('sheet'); refresh(); }
 });
 $('set-follow').checked = followTurn();

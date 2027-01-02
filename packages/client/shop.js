@@ -207,10 +207,20 @@ export function askStore(storage, seat) {
   const save = () => { try { storage.setItem(name, JSON.stringify([...map])); } catch { /* storage unavailable: kept while the page is */ } };
   const drop = (k) => { if (map.delete(k)) save(); };
   return {
-    has: (k) => map.has(k), skill: (k) => map.get(k)?.skill, delete: drop,
+    has: (k) => map.has(k), skill: (k) => map.get(k)?.skill, delete: drop, all: () => [...map],
     add: (k, ask) => { map.set(k, ask); save(); },
     prune: (shops, clock) => { for (const [k, a] of map) { const shop = shops.find((x) => x.id === a.shop); if (shop && answerMark(shop, a.line, a.who, clock) !== a.mark) drop(k); } },
   };
+}
+// The same asks as "Waiting for you" lists them for the DM (#2447), so a page loaded again says them: only those the DM can still open (the shop, the line and who asked are there;
+// no fight, which closes the shop). `key` is the store's own.
+export function askLines(asks, state, n) {
+  if (state?.encounter) return [];
+  return asks.all().flatMap(([key, a]) => {
+    const found = shopsOf(state).find((x) => x.id === a.shop), shop = found && dmShop(state, found);
+    if (!shop?.lines?.some((l) => l.id === a.line) || !state.entities?.[a.who]) return [];
+    return [{ key, shop: a.shop, who: a.who, line: a.line, text: askedToHaggle({ actor: a.who, skill: a.skill, about: a }, n, [shop]), short: `${n(a.who)} asks to haggle` }];
+  });
 }
 const windowStorage = () => { try { return globalThis.sessionStorage; } catch { return null; } };
 // ---------- buying with help (Decision 5, Paying together) ----------
@@ -549,6 +559,7 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
         if (isDM() && !state().encounter) tell({ shop: ev.about.shop, at: { who: ev.actor, line: ev.about.line } }, askedToHaggle(ev, name, now().map((x) => dmShop(state(), x))));
       }
       if (ev.type === 'quoted') { answered = true; asks.delete(askKey(ev.shop, ev.line, ev.for)); if (ev.for === who) hag = {}; }
+      if (ev.type === 'bought') asks.delete(askKey(ev.shop, ev.line, ev.id));       // bought without waiting: nothing waits for the DM
       if (ev.type === 'goodsRevealed') { if (!fresh.has(ev.shop)) fresh.set(ev.shop, new Set()); fresh.get(ev.shop).add(ev.line); }
       if (ev.type !== 'shopShown' || isDM() || open !== null || state().encounter || !now().some((x) => x.id === ev.shop)) continue;
       tell({ shop: ev.shop }, openWords(ev.name, now().find((x) => x.id === ev.shop)?.kind));
@@ -573,5 +584,8 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
     if (open !== null) { if (fight) close(); else draw(); }       // a fight closes it (Decision 8); a shop taken back closes itself in `draw`
   }
   function reset() { fresh.clear(); asks = askStore(windowStorage(), me()); forgetNames(); hush(); close(); }
-  return { events, refresh, reset, open: show, close };
+  // The DM's unanswered asks for "Waiting for you", and the way back to one (#2447).
+  const waiting = () => (isDM() && state() ? askLines(asks, state(), name) : []);
+  const look = (key) => { const a = waiting().find((x) => x.key === key); if (a) show(a.shop, { who: a.who, line: a.line }); };
+  return { events, refresh, reset, open: show, close, waiting, look };
 }
