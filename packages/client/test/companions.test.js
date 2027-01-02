@@ -197,3 +197,8 @@ test('Let it act: a commanded pet is said to be the DM\'s to play, never offered
   assert.doesNotMatch(html, /isn't yours to control/);
 });
 
+// #2447: a rider parted from its mount by the DM's placing is not said to have dismounted, as if by choice (the engine's `apart`, which only that brings).
+test('the log says the DM set a rider and its mount apart', async () => {
+  const app = (await import('node:fs')).readFileSync(join(tmp, 'app.js'), 'utf8');
+  assert.match(app, /ev\.why === 'apart'\) return \[`The DM set \$\{n\(ev\.id\)\} and \$\{n\(ev\.mount\)\} down apart, so \$\{n\(ev\.id\)\} is no longer riding\.`\]/);
+});

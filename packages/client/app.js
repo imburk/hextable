@@ -1259,7 +1259,8 @@ function words(ev) {
     case 'delivered': return [`${n(ev.id)} delivers ${n(ev.by)}'s ${SPELLS[ev.spell]?.name ?? 'spell'}.`];
     case 'reasserted': return [`${n(ev.by)} keeps ${n(ev.id)} under control again.`];
     case 'mounted': return [`${n(ev.id)} mounts ${n(ev.mount)}.`];
-    case 'dismounted': return [`${n(ev.id)} ${ev.fell ? 'falls off' : 'dismounts from'} ${n(ev.mount)}${{ prone: ': knocked Prone', pushed: ': pushed', pulled: ': pulled', teleport: ': teleported', size: ': its size changed' }[ev.why] ?? ''}.`, ev.fell ? 'bad' : ''];
+    case 'dismounted': if (ev.why === 'apart') return [`The DM set ${n(ev.id)} and ${n(ev.mount)} down apart, so ${n(ev.id)} is no longer riding.`];       // #2447: only the DM's placing parts them so
+      return [`${n(ev.id)} ${ev.fell ? 'falls off' : 'dismounts from'} ${n(ev.mount)}${{ prone: ': knocked Prone', pushed: ': pushed', pulled: ': pulled', teleport: ': teleported', size: ': its size changed' }[ev.why] ?? ''}.`, ev.fell ? 'bad' : ''];
     case 'companion': return [`${n(ev.id)} ${ev.auto ? 'acts on its own now' : 'waits for its player\'s orders'}.`];
     case 'vanished': {
       const w = { hp0: 'drops to 0 Hit Points and vanishes', master: 'vanishes: its master is gone', leash: 'strays too far and vanishes', dismissed: 'is dismissed', replaced: 'is replaced by a new one', ended: 'ends with its spell' }[ev.why] ?? 'vanishes';
