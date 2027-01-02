@@ -1635,3 +1635,23 @@ test('#2404: a player keeps the chip of an effect of their own that is on no cre
   s.effects[0].parts = [{ target: 'fighter' }];
   assert.doesNotMatch(statusHtml(s, e, { full: true }), /fx:fx1/);
 });
+
+// #2441: a rider who steers its mount is shown the mount's movement, by its name, and a Ritual's time is the casting time plus 10 minutes.
+test('mounted: the Move meter and the Move tab show the horse\'s movement left', () => {
+  const s = newGame(7), e = inFightAs(s, 'fighter');
+  const horse = s.entities[ok(apply(s, { type: 'spawn', monster: 'riding-horse', at: { q: 1, r: 0 } }, DM)).events[0].id];
+  horse.side = 'party'; horse.name = 'Bess'; e.riding = { on: horse.id, controlled: true }; horse.rider = e.id;
+  s.encounter.budget.move = 30; s.encounter.budget.mount = { move: 34, dashes: 0 };
+  assert.deepEqual(moveBudget(s, e), { left: 34, max: horse.speed, prone: false, mount: 'Bess' });
+  assert.equal(onFilters(s, e).move, '34 ft left (mount)');
+  e.riding.controlled = false;                    // an independent mount goes on its own turn: the rider's own Speed, as before
+  assert.deepEqual(moveBudget(s, e), { left: 30, max: 30, prone: false });
+});
+
+test('the Ritual row says the casting time plus 10 minutes', () => {
+  const s = newGame(7), w = s.entities.wizard;
+  w.spells = [...w.spells, 'find-familiar', 'alarm'];
+  const sub = (id) => rankExplore(s, w).find((r) => r.id === `ritual:${id}`).sub;
+  assert.equal(sub('find-familiar'), 'Ritual · no slot, 1 h 10 min');
+  assert.equal(sub('alarm'), 'Ritual · no slot, 11 min');
+});

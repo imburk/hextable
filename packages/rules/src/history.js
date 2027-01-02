@@ -568,9 +568,9 @@ function describeStepOf(action, events, before, after) {
     return sh?.name ?? 'A shop';
   }
   function place(e) { return e?.name ?? 'a place'; }
-  // #2439: a use of an object says what was done, for the DM's own list alone; players' words stay `used something`. `byDM` (client/app.js): the DM's own tap is credited to no hero.
+  // #2439: a use of an object says what was done, for the DM's own list alone; players' words stay `used something`. `byDM` (client/app.js): the DM's own tap is credited to no hero, to players neither (#2441).
   function used(a, who) {
-    const shown = `${who} ${ACTS.use}`;
+    const shown = a.byDM === true ? 'Something on the map was changed' : `${who} ${ACTS.use}`;
     const now = after.map?.objects?.find((x) => x.id === a.object), was = prior?.map?.objects?.find((x) => x.id === a.object), o = now ?? was;
     const done = { open: 'opened', close: 'closed', unlock: 'unlocked', lock: 'locked' }[a.verb];
     if (!o || !done) return shown;
