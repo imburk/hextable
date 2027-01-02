@@ -24,6 +24,7 @@ import { ACTION_HIT_WITH, SPELL_HIT_WITH, SIZES, ABILITIES, ACTION_TIMES, AREA_S
   TIERS, WEAPON_PROPERTIES, WEAR, WEAR_ONE, MASTERIES, OBJECT_BLOCKS, OBJECT_KINDS, TRIGGERS, USE_TIMES, HP_TAG, WITHIN_TAG, withinOk, isDuration, lintEntry, isDice, diceWhy, MONSTER_CAST_KEYS, MONSTER_CAST_GROUP_KEYS } from './schema.js';
 // index.js first: it loads effects.js whole (effects.js reached first would meet a cycle through durations.js).
 import { CONTENT } from './index.js';
+import { HOOK_WORDS } from './hookwords.js';
 import { actionProfile, aimable, BENEFICIAL_CONDITIONS, spellKinds, spellRoll, WORK } from '../effects.js';
 
 // ---------- limits ----------
@@ -90,15 +91,8 @@ export const ENDS_ON = ['turnStart', 'turnEnd', 'save', 'damaged', 'armour', 'ac
 // When a zone goes off (`zone.on`; schema.js lintZone).
 export const ZONE_ON_WORDS = { enter: 'enters the area (or the area reaches it)', step: 'moves 5 feet on the ground within the area, or into it', turnStart: 'starts its turn there', turnEnd: 'ends its turn there' };
 
-// Where a modifier attaches: a noun for the thing it changes.
-export const HOOK_WORDS = {
-  check: 'ability checks', save: 'saving throws', 'attack.roll': 'its attack rolls', 'attack.received': 'attack rolls made against it',
-  'damage.dealt': 'the damage it deals', 'damage.taken': 'damage it takes', ac: 'its Armor Class', speed: 'its Speed', initiative: 'its Initiative',
-  'save.str': 'Strength saving throws', 'save.dex': 'Dexterity saving throws', 'save.con': 'Constitution saving throws', 'save.int': 'Intelligence saving throws',
-  'save.wis': 'Wisdom saving throws', 'save.cha': 'Charisma saving throws', 'save.death': 'Death Saving Throws', concentration: 'saving throws to keep Concentration',
-  'spell.dc': 'its spell save DC', 'spell.attack': 'its spell attack rolls', 'hp.max': 'its Hit Point maximum', carry: 'its carrying capacity',
-  'speed.fly': 'its Fly Speed', 'speed.climb': 'its Climb Speed', 'speed.swim': 'its Swim Speed', d20: 'a D20 Test it fails', opportunity: 'Opportunity Attacks', 'hp.zero': 'a drop to 0 Hit Points', condition: 'a condition', terrain: 'Difficult Terrain', invisible: 'the Invisible condition', senses: 'its senses', surface: 'the surface it walks on', breath: 'its breathing', leap: 'its leaps', healing: 'the healing it regains', pry: 'spells that read, sense, find or watch it, or control its mind',
-};
+// Where a modifier attaches: a noun for the thing it changes (hookwords.js, which effects.js's short summaries share).
+export { HOOK_WORDS };
 // What a modifier does to that thing. `v` is the value in words, `h` the hook's noun.
 export const OP_WORDS = {
   add: (v, h) => `${v} to ${h}`,

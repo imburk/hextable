@@ -36,6 +36,7 @@ import { DC_UNKNOWN, effectsOf, endEffect, endNoCast, lowerMaxHp, release, start
 import { controlWater } from './tides.js';
 import { apart, FT } from './space.js';
 import { inAllyAura } from './modifiers.js';
+import { HOOK_WORDS } from './content/hookwords.js';
 
 // A target above a step's `largest` (#495). The note about it names the creature that acted (`actor`), so the player's view keeps it only where it
 // keeps that creature's own events (view.js drops an event whose actor the party cannot see, as it drops the attack): a hidden wolf's Bite says nothing.
@@ -237,6 +238,29 @@ export function areaAt(def, area, slot = def.level) {
 
 const feet = (range) => (range === 'self' ? 0 : range === 'touch' ? 5 : range);
 
+// A modifier in plain words, for a button: no hook's code name reaches the screen (#2447). "its" is the creature it is on.
+function modifierWords(m) {
+  if (m.on === 'ac') {
+    if (m.op === 'add') return `${String(m.value).startsWith('-') ? '' : '+'}${m.value} AC`;
+    if (m.op === 'baseAc') return `base AC ${m.value.base} + ${m.value.ability.toUpperCase()}`;
+    if (m.op === 'min') return `AC at least ${m.value}`;
+  }
+  const noun = HOOK_WORDS[m.on] ?? m.on, Op = cap(m.op);
+  if (m.op === 'add') return `${String(m.value).startsWith('-') ? '' : '+'}${m.value} to ${noun}`;
+  if (m.op === 'mul') return `${cap(noun.replace(/^its /, ''))} doubled`;
+  if (m.op === 'set') return typeof m.value === 'number' ? `${noun} set to ${m.value}` : `sets ${noun}`;
+  if (m.op === 'advantage' || m.op === 'disadvantage') return `${Op} on ${noun}`;
+  if (m.op === 'resist' || m.op === 'immune') {
+    const head = m.op === 'resist' ? 'Resistance' : 'Immunity';
+    if (m.on === 'damage.taken' && m.types) return `${head} to ${m.types.includes('chosen') ? 'a chosen damage type' : `${m.types.join(', ')} damage`}`;
+    if (m.on === 'breath') return 'breathes water';
+    if (m.on === 'surface') return 'walks on liquids';
+    return `${head} to ${noun}`;
+  }
+  if (m.op === 'mirror') return 'the caster takes the same damage';
+  if (m.op === 'duplicates') return `${m.value} duplicates that can be hit instead`;
+  return `${m.op} on ${noun}`;
+}
 // A short description of the first thing a spell does, for buttons and the character sheet.
 // Rays, darts and beams (`repeat`) show how many there are, as more damage rolls do.
 function summarise(def) {
@@ -274,7 +298,7 @@ function summarise(def) {
   if (kind === 'extraAction') return { short: 'extra action', long: `An additional action on each of its turns, for ${def.duration}${def.concentration ? ' (Concentration)' : ''}: only ${step.extraAction.map((k) => (k === 'attack' ? 'the Attack action (one attack only)' : cap(k))).join(', ')}` };
   if (kind === 'noCast') return { short: 'cannot cast spells', long: `The target can't cast spells or take the Magic action, and repeats a ${step.noCast.save.toUpperCase()} save at the end of every ${step.noCast.every} days, ending it on a success` };
   if (kind === 'bonusAct') return { short: 'Bonus Action', long: `The ${step.bonusAct.map(cap).join(' or ')} action as a Bonus Action, for ${def.duration}${def.concentration ? ' (Concentration)' : ''}` };
-  if (kind === 'afterEnd') return { short: 'when it ends', long: `When the spell ends, the target is ${step.afterEnd.map((x) => ('condition' in x ? cap(x.condition) : `${x.modifier.on} ${x.modifier.op === 'set' ? 'set to' : x.modifier.op} ${x.modifier.value ?? ''}`.trim())).join(' and ')} until the end of its next turn` };
+  if (kind === 'afterEnd') return { short: 'when it ends', long: `When the spell ends, until the end of its next turn: ${step.afterEnd.map((x) => ('condition' in x ? `the target is ${cap(x.condition)}` : modifierWords(x.modifier))).join(' and ')}` };
   if (kind === 'ward') return { short: 'ward', long: `Attackers and damaging spells aimed at the target need a ${step.ward.toUpperCase()} save first; the ward ends when the target attacks, casts a spell or deals damage` };
   if (kind === 'command') return { short: 'command', long: 'The target follows a one-word command on its next turn' };
   if (kind === 'confuse') return { short: 'confused', long: `The target can take no Bonus Action or Reaction and acts at random on its turns for ${def.duration}${def.concentration ? ' (Concentration)' : ''}` };
@@ -292,13 +316,10 @@ function summarise(def) {
   if (kind === 'light') return { short: `${step.light.bright} ft light`, long: `${step.to === 'caster' ? 'The caster sheds' : 'Sheds'} ${step.light.bright > 0 ? `Bright Light for ${step.light.bright} feet and ` : ''}Dim Light for ${step.light.dim} feet${step.light.bright > 0 ? ' more' : ''}${step.ends ? `, until the ${step.ends.on === 'turnStart' ? 'start' : 'end'} of ${step.ends.of === 'source' || step.ends.of === 'caster' ? "the caster's" : 'its'} next turn` : ''}` };
   if (kind === 'cure') return { short: 'end a condition', long: `Ends ${step.cure.includes('chosen') ? 'a chosen condition' : step.cure.map((c) => (c === 'exhaustionLevel' ? 'one Exhaustion level' : c === 'abilityScore' ? 'an ability score reduction' : c === 'maxLost' ? 'a Hit Point maximum reduction' : c === 'curse' ? 'one curse' : c === 'curses' ? 'all curses' : c)).join(', ')}` };
   if (kind === 'modifier') {
-    const m = step.modifier, what = m.on === 'ac' ? 'AC' : m.on;
+    const m = step.modifier;
     if (m.on === 'condition') return { short: `immune to ${m.scope.condition}`, long: `Immune to the ${cap(m.scope.condition)} condition for ${def.duration}${def.concentration ? ', Concentration' : ''}` };
     if (m.on === 'hp.zero') return { short: '1 HP instead of 0, once', long: `The first time it would drop to 0 Hit Points it drops to 1 instead, within ${def.duration}` };
-    const text = m.op === 'mul' ? `${what} doubled`
-      : m.op === 'baseAc' ? `base AC ${m.value.base} + ${m.value.ability.toUpperCase()}`
-      : m.op === 'add' && typeof m.value === 'number' ? `${m.value > 0 ? '+' : ''}${m.value} ${what}`
-      : m.op === 'add' && typeof m.value === 'string' ? `${m.value.startsWith('-') ? '' : '+'}${m.value} ${what}` : `${m.op} on ${what}`;
+    const text = modifierWords(m);
     return { short: text, long: `${text} for ${def.duration}${def.concentration ? ', Concentration' : ''}` };
   }
   return { short: 'DM applies', long: 'The DM applies the effect' };
