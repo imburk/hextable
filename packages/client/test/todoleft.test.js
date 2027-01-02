@@ -90,3 +90,14 @@ test('a "You run" card says nothing is rolled for you, with its abilities under 
   const l = leftLine(c, cardFacts(c, field()));
   assert.match(l.line, /^Nothing is rolled or applied for you/);
 });
+
+// #2453: a fire among many objects left the DM one long list.
+test('a fire note that names many objects says what to decide and folds the list', () => {
+  const text = 'Fireball: Crate 1, Crate 2, Barrel, Table, Chair in the area have no burning state. The DM says whether they are flammable and starts them burning.';
+  const c = { kind: 'manual', name: 'Fireball', text };
+  const l = leftLine(c, cardFacts(c, { entities: {} }));
+  assert.equal(l.line, 'You decide what catches fire: 5 things in the area, among them Crate 1, Crate 2, Barrel. The game set none of them alight.');
+  assert.equal(l.more, text);
+  const few = { kind: 'manual', name: 'Fireball', text: 'Fireball: Crate, Barrel in the area have no burning state. The DM says whether they are flammable and starts them burning.' };
+  assert.equal(leftLine(few, cardFacts(few, { entities: {} })).line, 'Fireball: Crate, Barrel in the area have no burning state.', 'a short list is left as it was');
+});

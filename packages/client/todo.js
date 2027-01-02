@@ -75,12 +75,24 @@ function didOf(sp) {
 }
 const SHAPES = { cylinder: 'column', sphere: 'sphere', cube: 'cube', cone: 'cone', line: 'line', emanation: 'emanation', wall: 'wall' };
 
+// #2453: the engine's note of the objects a fire cannot judge (engine/objectsteps.js) names every one of them. With more than three, the line is what the DM decides and the first names; the
+// engine's own words, all the names, are folded under More. '' for any other card.
+function burnLine(c) {
+  if (c?.kind !== 'manual') return '';
+  const text = String(c.text ?? ''), lead = `${c.name}: `;
+  const m = /^(.+) in the area have no burning state\. The DM says whether /.exec(text.startsWith(lead) ? text.slice(lead.length) : text);
+  const names = m ? m[1].split(', ') : [];
+  return names.length > 3 ? `You decide what catches fire: ${names.length} things in the area, among them ${names.slice(0, 3).join(', ')}. The game set none of them alight.` : '';
+}
+
 // The one line a card starts with: what is left for the DM (#1819). Of an assist spell's standing note: moving the area when its caster asks, and the sentences of its text that name the DM, as the log says them
 // (`dmSentences`, #2354); "Nothing to do" only where neither is so, and a homebrew spell with nothing to move is said whole. Of a manual spell's, that
 // the game applied none of it. Of any other card, its first sentence (`textParts`); a "You run" card says that nothing is rolled for you. `more` is what the line leaves out, folded under "More" (it is
 // the spell's whole description for a standing note, so the long text of Moonbeam is one line and a fold). -> { line, more }
 export function leftLine(c, f) {
   if (c?.kind === 'run') return { line: 'Nothing is rolled or applied for you: read each ability under More.', more: '' };
+  const burn = burnLine(c);
+  if (burn) return { line: burn, more: String(c.text) };
   const sp = standingSpell(c), words = textParts(f);
   if (sp?.tier === 'assist') {
     const did = didOf(sp), shape = SHAPES[sp.target?.area?.shape] ?? 'area';
