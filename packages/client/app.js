@@ -71,7 +71,7 @@ import { initCompanions, isSummon, orderText, companionBond, defaultCompanionKin
 import { initFormation, initLeadAsks, formationWhy, leads, whyNoFormation, followersOf, leadAction, lastShape, rememberShape } from './formation.js';
 import * as GM from './groupmove.js';       // #1761: the party walks to a tapped hex together
 import { initDrawer } from './drawer.js';
-import { initSettings } from './settings.js';
+import { initSettings, WALK_FIRST_PREF } from './settings.js';
 import { initUiScale, pageRect, currentK, inRoot, edgeNow } from './uiscale.js';       // #1848: size of text and panels, the edge margin, and rectangles in page pixels
 import { aboutHTML } from './about.js';
 import { VERSION } from './shared/migrate.js';
@@ -144,6 +144,7 @@ import { stillAfter, stillLine, withdrawnWords, askAgain, seatGone, keepAsk, dro
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
 import { createFirstSteps, stepWords, foeToMeet, wayWords, asksEnd, shouldAskEnd, endWords, END_AGAIN_MS, offerItems, inviteFrom, withoutInvite, inviteWords, inviteBack, INVITE_BAD, heldSeat, heldWords } from './firststeps.js';       // #2109
+import { walkWay, walkWords } from './walkfirst.js';       // #2455
 import { initConclusion, logLine, dyingHeroes, dyingLine, tapAsk as dropAskOf } from './conclusion.js';
 import { levelUpHtml, levelReady, levelNext, initLevelCard } from './levelup.js';
 import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList, columned, mostOf, rowName, takenWords } from './heights.js';
@@ -2831,7 +2832,8 @@ function refresh() {
   if (!ED.on && mode.kind !== 'fly') { if (WT.picking()) R.onDrag = WT.drag; else if (R.onDrag === WT.drag) R.onDrag = null; }
   hl.marked = keyMark?.id ?? stands?.foe ?? null;       // #1839: the creature the keys marked
   hl.asked = (isDM() ? S.pending?.ask : S.prompt)?.target ?? null;       // #2343: whom a question is about keeps its name; only the player asked and the DM are sent one
-  if (!ED.on) { hl.path = reachPath(); hlNow = hl; } else hlNow = null;
+  { const a = ED.on ? null : wayDrawn(); if (a) hl.area = [...(hl.area ?? []), a.way.at(-1)];       // #2455: the way of a walk asked about, and its end
+    if (!ED.on) { hl.path = a?.way ?? reachPath(); hlNow = hl; } else hlNow = null; }
   R.setHighlights(ED.on ? ED.marks() : hl);
   reachLabel();
   sizeDock();
@@ -3540,6 +3542,16 @@ function floorProbe(e, tapped) {
     canStop: (h) => { try { reach ??= moveOptions(previewState(S, e), e); } catch { reach = new Map(); } return !!reach.get(cellKey(h))?.canStop; },
   };
 }
+// #2455 (walkfirst.js): the way of a long walk outside a fight, drawn before it is taken. It stands in `moveAsk` (`way`, `stamp`) until another tap, another hero or a change to what it was asked about; no clock.
+const longWay = (e, to) => (prefs.get(WALK_FIRST_PREF) === false ? null : walkWay(previewState(S, e), e, to));
+const wayAsk = (id, to, way, say) => ({ id, k: cellKey(to), at: Date.now(), say, ...(way ? { way: way.way, stamp: askStamp(S, id) } : {}) });
+// Was this very walk the one asked about? With a way to show, the way now must be the one that was drawn (no clock); else (a drop, an Opportunity Attack) the question lasts MOVE_ASK_MS, at each call.
+const askedWay = (asked, id, to, way) => !!asked && asked.id === id && asked.k === cellKey(to) && asked.way?.join() === way.way.join();
+function wayDrawn() {
+  const a = moveAsk; if (!a?.way) return null;
+  if (a.id === (mode.kind === 'party' ? mode.id : selId) && (mode === MOVE || mode.kind === 'party') && a.stamp === askStamp(S, a.id)) return a;
+  liftAsk(); moveAsk = null; return null;
+}
 const HIDDEN_FLOOR = 'That floor is hidden: select someone on it, or raise the view.';
 const MOVE_ASK_MS = 6000;
 const fellHeard = new Map();       // #2095: the pit falls this screen was told of (hints.js), so an open pit's question gives its real depth
@@ -3616,6 +3628,7 @@ R.onTap = (raw0) => {
   const ghosted = under && mode.kind === 'move' && S.entities[under]?.pos ? { id: under, hex: S.entities[under].pos, along: [under], pointer: raw.pointer, at: raw.at } : raw;
   const hit = steady(ghosted), { hex } = hit;
   const asked = moveAsk; moveAsk = null;       // any tap takes the question back, unless it is the second tap on the same hex (below)
+  if (asked?.way) queueMicrotask(refresh);       // #2455: and its way is no longer drawn
   if (strikeAsk) { strikeAsk = null; queueMicrotask(refresh); }       // #2332
   const wasWalk = walkShow; walkShow = null; if (wasWalk) queueMicrotask(() => { if (!walkShow) refresh(); });       // #1856: the walk shown is put away by any tap but the second on its foe
   const sheetQ = sheetAsk; sheetAsk = null;       // #1820: likewise the offer of the sheet (a second tap on the selected hero's token)
@@ -3760,16 +3773,20 @@ R.onTap = (raw0) => {
     { const row = flyRow(e);
       if (row && !row.ground) {
         const spot = cellAt(row, to);
-        return spot ? act({ type: 'move', actor: e.id, to: spot.h }) : toast(`${e.name} can't reach that ${atRow(e, row)}.`);
+        if (!spot) return toast(`${e.name} can't reach that ${atRow(e, row)}.`);
+        const way = longWay(e, spot.h), say = way && walkWords(way.feet, isDM() && !T.solo ? name(e.id) : '');
+        if (way && !askedWay(asked, e.id, spot.h, way)) { moveAsk = wayAsk(e.id, spot.h, way, say); refresh(); return toast(say, true, 4500); }
+        return act({ type: 'move', actor: e.id, to: spot.h });
       } }
     // #1741: a tap on the space the creature already stands in is no move ("Can't get there"): it says so.
     if (!aloft(S, e) && (to.z ?? e.pos.z ?? 0) === (e.pos.z ?? 0) && to.q === e.pos.q && to.r === e.pos.r) return toast(`${shownName(S, e)} is already there. ${gridWords('Tap a hex to move.', gridOf(S.map))}`, true);
     // #1724: a way down with no ladder, or a step onto a pit that is open, asks first (tap the same hex again); a flyer or a swimmer does not fall
     const ask = aloft(S, e) ? null : tapAsk(S, e, to, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, to);
     const theirs = playedByOther(e) ? `${playerName(e) || 'Another player'} plays ${shownName(S, e)}.` : '';       // #1809: a hero another person plays is moved on the second tap
-    const say = theirs ? (ask ? `${theirs} ${ask}` : `${theirs} Tap again to move them.`) : ask;
+    const way = longWay(e, to);       // #2455
+    const say = theirs ? (ask ? `${theirs} ${ask}` : `${theirs} Tap again to move them.`) : ask ?? (way && walkWords(way.feet, isDM() && !T.solo ? name(e.id) : ''));
     if (say) {
-      if (!(asked && asked.id === e.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = { id: e.id, k: cellKey(to), at: Date.now(), say: saidOnce(say) }; return toast(saidOnce(say), true, 4500); }
+      if (!(way ? askedWay(asked, e.id, to, way) : asked && !asked.way && asked.id === e.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = wayAsk(e.id, to, way, saidOnce(say)); if (way) refresh(); return toast(saidOnce(say), true, 4500); }
       $('toast').hidden = true;       // the question is answered
     } else if (isDM() && !T.solo && e.side === 'party') toast(`Moving ${name(e.id)}.`, true);       // #1724: the DM's tap moves the selected hero: say which
     lastMove = { hex: to, at: Date.now() };       // if the arena refuses it, the edge nearest this hex flashes (T.on.error)
@@ -4048,9 +4065,10 @@ function partyTap(asked, hex, at) {
   if (!aloft(S, lead) && (to.z === (lead.pos.z ?? 0)) && to.q === lead.pos.q && to.r === lead.pos.r) return toast(`${shownName(S, lead)} is already there. ${gridWords('Tap another hex.', gridOf(S.map))}`, true);
   const p = GM.plan(S, lead, to, { role: T.you.role, userId: T.you.userId }, ASKS.asked);
   if (p.why) return toast(p.why, true, 4500);       // the engine's own words; nothing was sent, the walk stays armed
-  const ask = aloft(S, lead) ? null : tapAsk(S, lead, to, () => moveOptions(previewState(S, lead), lead));
+  const way = longWay(lead, to);       // #2455: the leader's way; the others walk after
+  const ask = (aloft(S, lead) ? null : tapAsk(S, lead, to, () => moveOptions(previewState(S, lead), lead))) ?? (way && walkWords(way.feet, shownName(S, lead)));
   if (ask) {
-    if (!(asked && asked.id === lead.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = { id: lead.id, k: cellKey(to), at: Date.now(), say: saidOnce(ask) }; return toast(saidOnce(ask), true, 4500); }
+    if (!(way ? askedWay(asked, lead.id, to, way) : asked && !asked.way && asked.id === lead.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = wayAsk(lead.id, to, way, saidOnce(ask)); if (way) refresh(); return toast(saidOnce(ask), true, 4500); }
     $('toast').hidden = true;
   }
   lastMove = { hex: to, at: Date.now() };
@@ -4502,7 +4520,7 @@ addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && skipping()) return;
   if (ev.key === 'Escape' && mode === MOVE && skipShown()) { skipRun(); return; }      // #1860, #1870, #1873: Esc does what the "…" button does whenever it is offered (a foe's dice, the beats at `flow`, a run of foe turns): nothing is armed to cancel. A hero's own dice are left to a tap
   if (ev.key === 'Escape' && !armed) {       // #1741: what Esc put away is said, and that the creature is still selected (it deselects nothing)
-    const put = mode !== MOVE || (moveAsk && (moveAsk.foe || Date.now() - moveAsk.at < MOVE_ASK_MS)) || friendAsk || strikeAsk, who = S?.entities[selId];
+    const put = mode !== MOVE || (moveAsk && (moveAsk.foe || moveAsk.way || Date.now() - moveAsk.at < MOVE_ASK_MS)) || friendAsk || strikeAsk, who = S?.entities[selId];
     liftAsk(); moveAsk = null; cancelAim();
     if (put) toast(`Cancelled.${who ? ` ${shownName(S, who)} is still selected.` : ''}`, true);
   }
@@ -4608,7 +4626,7 @@ const WT = initWater({ act, toast: (m) => toast(m), getState: () => S, closeMenu
 const UC = initObjectCard({ state: () => S, selected: () => selId, mine, isDM, act, toast, skipping, body: (id) => R.bodyOf(id), screen: (p, up) => R.screenOf(p, up), moved: (hex) => { lastMove = { hex, at: Date.now() }; }, retap: (raw) => R.onTap({ ...raw, noObject: true }), armChanged: () => refresh(),       // #1918; #1939: the Use list's row shows the ask the card keeps: the card at a map object, and the walk to use it
   options: (e) => moveOptions(previewState(S, e), e), provokes: (e, h, opts) => provokers(S, e, [e.pos, ...pathTo(opts, cellKey(h))]).map((o) => name(o.id)), ttl: MOVE_ASK_MS,
   drop: (e, h, opts) => (aloft(S, e) ? null : tapAsk(S, e, h, () => opts)), gate: (e) => (offerOf(S, e) && mode.kind !== 'owed' ? `Press Move up to ${offerOf(S, e).feet} ft first, or Don't move.` : null),
-  question: (e, h) => { const ask = aloft(S, e) ? null : tapAsk(S, e, h, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, h), theirs = playedByOther(e) ? `${playerName(e) || 'Another player'} plays ${shownName(S, e)}.` : ''; return theirs ? (ask ? `${theirs} ${ask}` : `${theirs} Tap again to move them.`) : ask; } });
+  question: (e, h) => { const ask = aloft(S, e) ? null : tapAsk(S, e, h, () => moveOptions(previewState(S, e), e)) ?? oaAsk(e, h), theirs = playedByOther(e) ? `${playerName(e) || 'Another player'} plays ${shownName(S, e)}.` : ''; const way = longWay(e, h); if (way) { moveAsk = wayAsk(e.id, h, way); queueMicrotask(refresh); } return theirs ? (ask ? `${theirs} ${ask}` : `${theirs} Tap again to move them.`) : ask ?? (way && walkWords(way.feet, '', '')); } });       // #2455: the walk to use a thing shows its way too
 const OS = initObjectState({ act, toast: (m, q) => toast(m, q), getState: () => S, closeMenu: () => { closeDM(); atlasPutAway(); }, reopen: () => setTimeout(() => { D.open('dm/map'); requestAnimationFrame(() => requestAnimationFrame(() => OS.show())); }, 350), refresh: () => refresh(), selected: () => selId });      // the DM's object states (objectstate.js)
 const QE = initQuickEntry({ act, toast, getState: () => S, getSelected: () => selId, me: () => T?.you?.userId });
 // Homebrew packs (packmanager.js): kept installed while a table is open. When they change, what names a pack's entry is dropped or drawn again.

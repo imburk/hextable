@@ -545,7 +545,11 @@ async function crowd(browser, url, label, opts) {
       });
       await run.do('a tap on a friend\'s picture over an empty hex in reach moves the selected hero to that hex', async () => {
         await page.evaluate(() => window.hextable.select('fighter')); await sleep(200); await viewStill(page);
-        const t = spots.floor;
+        const t = spots.floor, from = await posOf();
+        await tapAt(page, touch, t.x, t.y);
+        await sleep(400);       // #2455: more than one space off, the first tap only shows the way
+        const still = await posOf();
+        if (still.q !== from.q || still.r !== from.r) throw new Error('the first tap moved the fighter');
         await tapAt(page, touch, t.x, t.y);
         await wait(page, (g) => { const p = window.hextable.state.entities.fighter.pos; return p.q === g.q && p.r === g.r; }, t.ground, 6000)
           .catch(async () => { throw new Error(`the fighter is at ${JSON.stringify(await posOf())}, not ${JSON.stringify(t.ground)}; toast "${await toastNow()}"`); });
