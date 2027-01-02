@@ -435,7 +435,7 @@ export function callAsk(s, mods, spot) {
   }
   const step = fights.length ? stagedFight(s, fights).step : null;
   if (!step) return null;
-  return { fights, step, n, words: `${andList(names)}: ${n} ${n === 1 ? 'foe' : 'foes'} would be left out, where the players have not been shown. ${startAsk(s, fights)}`.trim() };
+  return { fights, step, n, words: `${andList(names)}: ${n} ${n === 1 ? 'foe' : 'foes'} would be left out, where the players have not been shown. ${startAsk(s, fights).replace(/^Starting/, 'Starting that fight')}`.trim() };
 }
 // The rooms an encounter of a module is in, as the module says (its `region`, and the region each of its creatures is placed in), kept to the regions of the map in play.
 export const encounterRooms = (s, e) => [...new Set([e?.region, ...list(e?.creatures).map((c) => c?.at?.region)].filter((x) => typeof x === 'string' && list(s?.map?.regions).some((r) => r?.id === x)))];

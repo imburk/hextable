@@ -606,7 +606,7 @@ async function panelPass(browser, url, label, opts) {
         };
         await call();
         const t = await dm.evaluate(() => document.getElementById('ap-ask').textContent);
-        if (!/Goblins in the loft: \d+ foes would be left out, where the players have not been shown\. Starting shows .+ to the players\./.test(t) || !/Start that fight.*Start without them.*Back/.test(t)) throw new Error(t);
+        if (!/Goblins in the loft: \d+ foes would be left out, where the players have not been shown\. Starting that fight shows .+ to the players\./.test(t) || !/Start that fight.*Start without them.*Back/.test(t)) throw new Error(t);
         const r = await dm.evaluate(() => { const b = document.getElementById('ap-ask').getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, w: innerWidth, h: innerHeight, small: [...document.querySelectorAll('#ap-ask button')].filter((x) => x.getBoundingClientRect().height < 43.5).length, cut: document.getElementById('ap-ask').scrollHeight > document.getElementById('ap-ask').clientHeight + 1 }; });
         if (r.left < 0 || r.right > r.w + 1 || r.top < 0 || r.bottom > r.h || r.small || r.cut) throw new Error(`the question does not fit: ${JSON.stringify(r)}`);
         if (await dm.evaluate(() => !!window.hextable.state.encounter)) throw new Error('the fight began before the DM answered');

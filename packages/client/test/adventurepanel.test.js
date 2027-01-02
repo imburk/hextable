@@ -737,7 +737,7 @@ test('#2463: a call beside a staged encounter the players have not been shown as
   const ask = P.callAsk(s, mods, spot);
   assert.ok(ask, 'asked');
   assert.equal(ask.n, gobs.length);
-  assert.ok(ask.words.startsWith(`${name}: ${gobs.length} foes would be left out, where the players have not been shown. Starting shows `), ask.words);
+  assert.ok(ask.words.startsWith(`${name}: ${gobs.length} foes would be left out, where the players have not been shown. Starting that fight shows `), ask.words);
   assert.deepEqual(ask.fights.map((f) => f.key), ['flooded-mill/loft-goblins'], 'the rats down in the cellar are shown to nobody either, but are not of this fight');
   assert.deepEqual(ask.step, P.stagedFight(s, ask.fights).step, 'the staged card\'s own start');
   const plain = send(structuredClone(s), { type: 'startEncounter', center: spot });
