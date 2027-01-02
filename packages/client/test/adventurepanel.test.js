@@ -957,3 +957,27 @@ test('#2322: a finger beside a mark but on a creature is given to the map; on th
   assert.equal(tap(198, 'touch', 900), true);     // a long press opens nothing and taps nothing
   assert.deepEqual(taps, []);
 });
+
+// #2449: the module's first step on the DM's opening screen.
+test('the opening offer: the one read-aloud where the party starts, and gone when it is used, a fight is on, or the party has gone on', () => {
+  const s = send(game(), { type: 'endScene' }), start = mod.data.start, alias = 'flooded-mill';
+  const spot = mod.data.maps[start.map].starts[0], at = { map: start.map, level: spot.level, q: spot.q, r: spot.r };
+  const copy = structuredClone(mod);
+  delete copy.data.start.scene;
+  copy.data.scenes = [{ id: 'door', title: 'At the door', readAloud: 'Rain.', at }];
+  copy.data.notes = [{ id: 'hint', title: 'A hint', readAloud: 'Mud.', at }];
+  assert.deepEqual(P.openingOf(s, alias, copy), { section: 'scenes', id: 'door', title: 'At the door' });
+  assert.equal(P.openingOf(game(), alias, copy), null, 'a scene is on already');
+  assert.equal(P.openingOf({ ...s, encounter: { id: 'x' } }, alias, copy), null, 'a fight');
+  assert.equal(P.openingOf({ ...s, map: { ...s.map, from: `${alias}/elsewhere` } }, alias, copy), null, 'another map');
+  const moved = structuredClone(s);
+  for (const e of Object.values(moved.entities)) if (e.kind === 'pc') e.pos = { q: spot.q + 40, r: spot.r, z: e.pos.z };
+  assert.equal(P.openingOf(moved, alias, copy), null, 'the party has gone on');
+  const rec = s.campaign.modules[alias];
+  assert.equal(P.openingOf(s, alias, copy, { ...rec, opened: ['door'] }), null, 'used');
+  copy.data.scenes = [];
+  assert.deepEqual(P.openingOf(s, alias, copy), { section: 'notes', id: 'hint', title: 'A hint' });
+  copy.data.notes.push({ id: 'other', title: 'Another', readAloud: 'Fog.', at });
+  assert.equal(P.openingOf(s, alias, copy), null, 'nothing is clearly first');
+  assert.equal(P.openingOf(s, alias, mod), null, 'the module names a start scene, and it has been opened');
+});

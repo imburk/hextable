@@ -530,6 +530,34 @@ export function askStep(asked, here, { silent = false, fight = false } = {}) {
   return { asked: next, show: silent || fight ? [] : show };
 }
 
+// ---------- the module's first step, on the DM's opening screen (#2449) ----------
+// What begins the story, while the party is still where it started and no fight or scene is on: the module's start scene; else the one scene with a read-aloud placed where the party starts; else the one such note.
+// Nothing where there is not exactly one. Worked out from the state and the module: no state of its own. -> { section, id, title } | null
+export function openingOf(s, alias, mod, rec = s?.campaign?.modules?.[alias]) {
+  const start = mod?.data?.start;
+  if (!isRec(start) || !rec || (rec.begun ?? null) === null || s.encounter || s.scene || s.map?.from !== `${alias}/${start.map}`) return null;
+  const every = list(mod.data.maps?.[start.map]?.starts), named = every.filter((x) => x?.entry === start.entry), spots = start.entry !== undefined && named.length ? named : every;
+  if (!spots.length) return null;
+  const G = gridOf(s.map), regionOf = (id) => list(s.map.regions).find((r) => r?.id === id);
+  const within = (r, level, cell) => r?.level === level && list(r.hexes).includes(`${cell.q},${cell.r}`);
+  const atStart = (at) => {
+    if (at?.map !== start.map) return false;
+    if (at.region !== undefined) return spots.some((c) => within(regionOf(at.region), c.level, c));
+    return spots.some((c) => c.level === at.level && G.dist(c, at) <= 2);
+  };
+  // The party has moved on once no hero is near where it started (6 cells, or still in the start's room).
+  const heroes = Object.values(s.entities ?? {}).filter((e) => e?.kind === 'pc' && e.side === 'party' && !e.dead && e.pos);
+  const near = (e) => { const level = under(s.map, e.pos)?.level.id; return spots.some((c) => c.level === level && G.dist(e.pos, c) <= 6) || list(s.map.regions).some((r) => within(r, level, e.pos) && spots.some((c) => within(r, c.level, c))); };
+  if (heroes.length && !heroes.some(near)) return null;
+  const offer = (section, it) => (it && !(section === 'scenes' && list(rec.opened).includes(it.id)) ? { section, id: it.id, title: it.title ?? it.id } : null);
+  if (start.scene !== undefined) return offer('scenes', itemOf(mod, rec, 'scenes', start.scene));
+  const first = (section) => itemsOf(mod, rec, section).filter((x) => String(x.readAloud ?? '').trim() && atStart(x.at));
+  const scenes = first('scenes');
+  if (scenes.length) return scenes.length === 1 ? offer('scenes', scenes[0]) : null;
+  const notes = first('notes');
+  return notes.length === 1 ? offer('notes', notes[0]) : null;
+}
+
 // ---------- the panel ----------
 // The editor and section state is kept per module: two modules may share an item id.
 export const stateKey = (alias, k) => `${alias}/${k}`;
@@ -553,7 +581,7 @@ export function strayTaps(win, map) {
     if (ev.timeStamp - s.at < 600) map.tapAt(s.x, s.y, s.pointer);       // a long press is no tap on the map either
   }, true);
 }
-export function initAdventurePanel({ mount, state, isDM, act, busy = () => false, toast = () => {}, transport = () => null, monsters = () => ({}), show = () => {}, prefs = null, onMarks = () => {}, quiet = () => false, stable: stableMount = null, map = null }) {
+export function initAdventurePanel({ mount, state, isDM, act, busy = () => false, toast = () => {}, transport = () => null, monsters = () => ({}), show = () => {}, prefs = null, onMarks = () => {}, quiet = () => false, stable: stableMount = null, map = null, openBox = () => {} }) {
   if (map) strayTaps(window, map);
   const copies = new Map();            // alias -> { hash, manifest, data }
   heldCopies = copies;
@@ -829,8 +857,21 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   const card = document.createElement('div');
   card.id = 'ap-ask'; card.className = 'ap-ask'; card.hidden = true; card.setAttribute('role', 'group'); card.setAttribute('aria-label', 'A staged fight');
   (mount.ownerDocument?.body ?? document.body).appendChild(card);
+  // #2449: the offer of the module's first step. One that was shown and is no longer due (taken, a fight, the party gone on) is over: remembered for this page, and at a table for this device too.
+  let offered = null;
+  const over = new Set(), overKey = (alias) => `hextable.begun1.${T()?.you?.code ?? ''}.${alias}`;
+  const isOver = (alias) => { try { return over.has(alias) || (!solo() && prefs?.get(overKey(alias)) === true); } catch { return over.has(alias); } };
+  const endOffer = (alias) => { over.add(alias); if (!solo()) { try { prefs?.set(overKey(alias), true); } catch { /* kept for this page only */ } } };
+  function openingNow() {
+    const alias = String(S?.map?.from ?? '').split('/')[0], m = copies.get(alias);
+    const o = isDM() && !quiet() && m && !isOver(alias) ? openingOf(S, alias, m, rec(alias)) : null;
+    if (offered && S && !o) { endOffer(offered); offered = null; }
+    if (!o) return null;
+    offered = alias;
+    return { ...o, alias };
+  }
   function drawAsk() {
-    const f = followNow();
+    const f = followNow(), first = S ? openingNow() : null;
     if (f) {
       // #2248: the next step after Open, where the DM is looking. The card is the DM's alone, so the players hear the text only when it is read.
       const key = `scene|${f.from}|${f.read}|${f.ending}`;
@@ -842,6 +883,13 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     }
     card.setAttribute('aria-label', 'A staged fight');
     const a = isDM() && !quiet() ? watch.asks[0] : null, w = isDM() && !a ? watch.waits : [];
+    if (!a && !w.length && first) {
+      const key = `first|${first.alias}|${first.id}`;
+      if (card.dataset.key !== key || card.hidden) { card.innerHTML = `<div class="row">${btn(`Begin: ${first.title}`, 'data-do="first"')}${btn('Not now', 'data-do="first-no"', 'quiet')}</div>`; card.dataset.key = key; }
+      card.setAttribute('aria-label', 'Where the module begins');
+      card.hidden = false;
+      return;
+    }
     if (!a && !w.length) { if (!card.hidden) { card.hidden = true; card.innerHTML = ''; delete card.dataset.key; } return; }
     // #2022 (P3): one card for a place: the fight staged there, and what else there is not used yet ("Found here: …" with Show to…, "A scene here: …" with Open).
     const group = a ? watch.asks.filter((x) => x.placeKey === a.placeKey) : [], fights = group.filter((x) => !x.found), found = group.flatMap((x) => (x.found ?? []).map((f) => ({ ...f, alias: x.alias })));
@@ -870,7 +918,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   let begunSeen = null, said = false;
   const begunIn = (s) => Object.entries(s?.campaign?.modules ?? {}).filter(([, r]) => isRec(r) && (r.begun ?? null) !== null).map(([a]) => a);
   // Another table or another game in the same page (app.js, its first state): what was begun there is as it is, and nothing is asked of it.
-  function fresh(s) { S = s; begunSeen = new Set(begunIn(s)); follow = null; said = false; }
+  function fresh(s) { S = s; begunSeen = new Set(begunIn(s)); follow = null; said = false; over.clear(); offered = null; }
   function atBegin() {
     const now = begunIn(S);
     if (begunSeen === null) { begunSeen = new Set(now); return; }
@@ -895,6 +943,17 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   }
   card.addEventListener('click', (ev) => {
     const b = ev.target.closest('button[data-do]'), a = watch.asks[0];
+    if (b && isDM() && S && b.dataset.do.startsWith('first')) {
+      const o = openingNow();
+      if (o && b.dataset.do === 'first') {
+        const { it, m } = find(o.alias, `${o.section}/${o.id}`);
+        if (o.section === 'notes') { ui.left = { alias: o.alias, part: 'places', k: `notes/${o.id}` }; openBox(); }
+        else if (!go(sceneSteps(o.alias, it, itemsOf(m, rec(o.alias), 'npcs'), S.scene))) return;
+        else opened(o.alias, it);
+      }
+      if (o) { endOffer(o.alias); offered = null; }
+      return drawAsk();
+    }
     if (b && isDM() && S && b.dataset.do.startsWith('after-')) {
       const f = followNow();
       if (!f) return drawAsk();
