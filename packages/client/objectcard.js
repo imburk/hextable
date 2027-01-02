@@ -2,11 +2,11 @@
 // the engine's own reach (`nearObject`) holds from and then sends it (`pending`, taken up by `updated` when the walk's own update comes). Where the tap met the hero's body over the object's cell or edge, the card
 // first asks which was meant. What decides is objectuse.js (pure, tested); this is the screen and the memory of the walk. Nothing new is sent to players: only objects the view already sends are read.
 // A pile on the ground has its own card (#2410): a line for each thing with "Pick up", and Take all, from the sheet's own list (`groundRows`); a walk is taken up with the `pickUp` instead of a `use`.
-import { usesFor, objectName, objectShown, isPile } from './shared/engine.js';
+import { usesFor, objectName, objectShown, isPile, hostile } from './shared/engine.js';
 import { objectDef, objectHexes } from './shared/walls.js';
 import { gridOf, key as cellKey } from './shared/grid.js';
 import { objectUnderFinger, objectWhy } from './tilepick.js';       // #1992
-import { objectUses, reachPlan, objectsTapped, afterWalk, dropWords, askStep, standOf, askSay, armedWords, armUse, pileRow, pileAct, TIME_WORDS } from './objectuse.js';
+import { objectUses, reachPlan, objectsTapped, objectsBehind, afterWalk, dropWords, askStep, standOf, askSay, armedWords, armUse, pileRow, pileAct, TIME_WORDS } from './objectuse.js';
 
 const turnOf = (S) => (S?.encounter ? `${S.encounter.id ?? 0}:${S.encounter.round}:${S.encounter.turn}` : 'none');
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -19,7 +19,7 @@ export const reachWords = (plan) => (plan.kind === 'walk' ? `walk ${Math.floor(p
 
 // The page lends what the ordinary tap-to-move asks: `drop(e, h, opts)` the question of a way down or a pit, `question(e, h)` the whole of it (that, or an Opportunity Attack's, and whose hero it is), `gate(e)` the words
 // that refuse a move while one an Opportunity Attack gave is unspent (null if none), `ttl` how long the same press again answers.
-export function initObjectCard({ state, selected, mine, act, toast, skipping, options, provokes, drop, question, gate, ttl, screen, moved, retap, armChanged, isDM = () => false }) {
+export function initObjectCard({ state, selected, mine, act, toast, skipping, options, provokes, drop, question, gate, ttl, screen, moved, retap, armChanged, isDM = () => false, body = () => null }) {
   const host = document.createElement('div');
   host.id = 'use-card'; host.hidden = true; host.setAttribute('role', 'dialog'); host.setAttribute('aria-label', 'Use an object');
   document.body.append(host);
@@ -67,7 +67,7 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
     const btn = button;
     if (card.pick) {
       const names = card.pick.map((id) => { const o = S.map.objects.find((x) => x.id === id); return o ? btn('uc-use', `data-pick="${esc(id)}"`, objectName(o), o.by !== undefined ? 'Not seen by the players' : '') : ''; });
-      host.innerHTML = `<p class="uc-t"><b>Which did you mean?</b></p><div class="uc-row">${btn('uc-use', 'data-hero', e.name, 'the hero')}${names.join('')}</div><button type="button" class="uc-x" data-close aria-label="Close">\u00d7</button>`;
+      host.innerHTML = `<p class="uc-t"><b>Which did you mean?</b></p><div class="uc-row">${btn('uc-use', 'data-hero', card.who ?? e.name, card.who ? 'the creature' : 'the hero')}${names.join('')}</div><button type="button" class="uc-x" data-close aria-label="Close">\u00d7</button>`;
     } else {
       const o = S.map.objects.find((x) => x.id === card.object);
       if (!o) return close();
@@ -167,14 +167,19 @@ export function initObjectCard({ state, selected, mine, act, toast, skipping, op
     tap(raw, hit, tapped) {
       if (raw.noObject) return false;
       const S = state(), e = S?.entities[selected()];
-      if (!S || !e || !mine(e) || !e.pos || (tapped && tapped.id !== e.id)) { close(); return false; }
-      if (!hit.hex) return seen(S, e, raw);       // #1992: a tap that met no tile
+      if (!S || !e || !mine(e) || !e.pos) { close(); return false; }
+      const other = !!tapped && tapped.id !== e.id;
+      // #2453: what the tapped figure stands over is offered beside the creature itself. Never on a foe's figure: that tap is the attack's or the selection's.
+      const behind = tapped && raw.pointer && !(other && hostile(e, tapped)) ? objectsBehind(S, e, { body: body(tapped.id), at: raw.at, z: tapped.pos?.z, screen }) : [];
+      if (other && !behind.length) { close(); return false; }
+      if (!hit.hex && !behind.length) return seen(S, e, raw);       // #1992: a tap that met no tile
       const canStop = (h) => !(h.q === e.pos.q && h.r === e.pos.r) && !!new Map(options(e)).get(cellKey(h))?.canStop;       // #2332
-      const found = objectsTapped(S, e, { hex: hit.hex, at: raw.at ?? null, screen, canStop: (h) => !!raw.pointer && canStop(h), dm: isDM(), piles: !!raw.pointer });       // (a real tap: a door in a refused walk's way, app.js, has no pointer)
+      const found = other ? [] : objectsTapped(S, e, { hex: hit.hex, at: raw.at ?? null, screen, canStop: (h) => !!raw.pointer && canStop(h), dm: isDM(), piles: !!raw.pointer });       // (a real tap: a door in a refused walk's way, app.js, has no pointer)
+      for (const b of behind) if (!found.some((f) => f.id === b.id)) found.push(b);
       if (!found.length) { close(); return false; }
       const first = found[0].id, many = found.length > 1;
       disarm();
-      card = tapped ? { pick: found.map((f) => f.id), raw, at: raw.at ?? null, object: first } : many ? { pick: found.map((f) => f.id), raw, at: raw.at ?? null, object: first } : { object: first, raw, at: raw.at ?? null };
+      card = tapped ? { pick: found.map((f) => f.id), raw, at: raw.at ?? null, object: first, ...(other && { who: tapped.name }) } : many ? { pick: found.map((f) => f.id), raw, at: raw.at ?? null, object: first } : { object: first, raw, at: raw.at ?? null };
       openHero = e.id; openAt = { ...e.pos };
       render();
       return true;

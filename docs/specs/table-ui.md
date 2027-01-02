@@ -2484,3 +2484,4 @@ Client only.
 - **The skip tip yields.** "Monsters' turns taking long?" is not said while a card waits for an answer (a question, the legendary window, typed dice, rewards, defeat), and one already up goes when such a card comes.
 - **A long fire note is one line.** Where the engine's note of objects with no burning state names more than three, the to-do card says what the DM decides, the count and the first three; the engine's words are under More. The log line is the engine's, unchanged.
 - **A crate is not a lever.** With no model, a standing barrel or crate is a squat wooden box with dark edges; the gold ring and post stay with levers and the other things.
+- **A figure does not hide a lever.** A tap on a figure (not on a foe's) that stands over a thing to use asks "Which did you mean?": the creature, or the thing. It needs a selected hero who can use it; a tap on the name is the creature's.

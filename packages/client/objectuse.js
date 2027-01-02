@@ -10,6 +10,7 @@ import { col as cellCol, key as cellKey, gridOf } from './shared/grid.js';
 import { usesFor, nearObject, objectName, objectShown, inFight, up, isPile, pickUpsFor } from './shared/engine.js';
 import { objectDef, objectHexes, objectSegment } from './shared/walls.js';
 import { chooseWalk } from './walkup.js';
+import { bodyBox } from './nexttarget.js';
 import { objectsWhere } from './objectaim.js';
 import { STEP_MAX } from './shared/space.js';
 
@@ -190,6 +191,21 @@ export function objectsTapped(S, e, { hex, at = null, screen = () => null, canSt
   }
   out.sort((a, b) => a.d - b.d || (a.id < b.id ? -1 : 1));
   return out;
+}
+
+// #2453: a figure can hide a thing (a lever behind the hero): the things to do something to, each in a cell of its own, whose drawn place (a post's half height, `up`) lies inside the figure's box on screen,
+// when the tap `at` [x, y] landed on that figure. `body` is the renderer's `bodyOf`; `z` is the floor the creature stands on. [{ id, name }]
+export function objectsBehind(S, e, { body, at, z, screen = () => null }) {
+  if (!body || !at || !e?.pos) return [];
+  const box = bodyBox(body), inside = (x, y) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom, G = gridOf(S.map);
+  if (!inside(at[0], at[1])) return [];       // a tap on the name over it is a tap on the creature
+  return (S.map.objects ?? []).filter((o) => {
+    if (!usable(S, o) || objectSegment(o, G) || !objectUses(S, e, o.id).length) return false;
+    const floor = standOf(S, o)?.z;
+    if (z !== undefined && floor !== undefined && Math.abs(z - floor) > STEP_MAX) return false;
+    const p = screen({ q: o.at.q, r: o.at.r, z: floor }, 0.4);
+    return !!p && inside(p.x, p.y);
+  }).map((o) => ({ id: o.id, name: objectName(o) }));
 }
 
 // ---------- a double door (#2391) ----------
