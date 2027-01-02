@@ -21,7 +21,7 @@ import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, dieHelp, TUR
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit, meleeInstead, openTap, firstHeroes, memoFor, askStamp, askStands, strikeWords, strikeAsked, strikePress } from './armedtap.js';       // #1897
-import { aimableIn, armedWords } from './objectuse.js';       // #1939
+import { aimableIn, armedWords, workedWords, ownUses } from './objectuse.js';       // #1939
 import { newMemory as newLastSeen, see as lastSeen_ } from './lastseen.js';       // #1961
 import { sightHelp } from './sightwords.js';       // #1900
 import { provokers } from './provokes.js';
@@ -826,11 +826,13 @@ let refreshAsk = null;   // set when the DM taps Refresh from sheet or Refresh t
 let acted = 0;           // actions sent or armed, so a key's step can tell whether its tap sent one
 const dieAsked = new Map();      // #1255: the creatures a Hit Die was asked for just now: the roll is told when it comes back (the events say neither who asked nor by whom)
 const WAYS_SENT = ownWays();       // #2404: the DM's own jumps, which need no notice
+const USES_SENT = ownUses();       // #2449: the DM's own uses of objects, which need no notice
 function act(action, byAI = false) {       // truthy when the action went out (or is armed to), falsy when it was dropped
   if (byAI ? skipping() : skippedBy()) return;
   if (isOffline()) { if (!byAI) toast(OFFLINE_WHY); return false; }      // M6: said, not sent; the table has the last word when the link is back
   acted++;
   WAYS_SENT.sent(action);
+  USES_SENT.sent(action);
   if (action.type === 'spendHitDie') dieAsked.set(String(action.id), Date.now());
   action = CLS.decorate(action);
   // #2439: at a server table the DM's own use of an object for a hero is not the hero's deed in the DM's Undo words (history.js `byDM`). In solo play one person is both.
@@ -1438,6 +1440,15 @@ function darkSay(ev) {
   darkTold.add(key);
   toast(darkAttackWords({ kind: d.kind, hero: darkHero(S.entities[d.hero]), foe: name(d.foe), magic: (S.effects ?? []).some((fx) => fx.terrain?.dark) }), true, 6000);
 }
+// #2449: a player worked an object: the DM's screen says so (objectuse.js `workedWords`), and a tap on the words shows where. The hosted DM still gets no last-thing line (the log has it all): this is this one kind of
+// news, and it goes by itself, sooner in a fight.
+function workedSay(ev, line) {
+  const words = workedWords(ev, line, { dm: isDM(), solo: !!T.solo, played: !!playedByOther(S.entities[ev.actor]), own: USES_SENT.took(ev) });
+  if (!words) return;
+  const o = S.map.objects?.find((x) => x.id === ev.object);
+  toast(o?.at ? `${words} Tap to look.` : words, true, S.encounter ? 3500 : 7000);
+  const el = $('toast'); if (o?.at && !el.hidden) { el.classList.add('di-tap'); el.onclick = () => { el.hidden = true; showArea({ level: o.level, hexes: [cellKey(o.at)] }); }; }
+}
 function beat(ev, ctx) {
   if (!S) return;
   if (ev.type === 'form' && ev.form) prefs.set(formsKey(ev.id), rememberForm(prefs.get(formsKey(ev.id)), ev.form));       // #2198
@@ -1458,6 +1469,7 @@ function beat(ev, ctx) {
   const tide = tideSay(ev);
   if (tide) toast(tide.toast, true, TIDE_MS);       // #1887: a tide moved at the start of a round, in a short line (the log has the longer one); #1900: as long as the game's other important words (a refusal's 4500 ms), not three seconds: a player who looked away learns of it from the log as well
   darkSay(ev);       // #2137
+  if (ev.type === 'object') workedSay(ev, line);
   const f = floatOf(ev);
   if (f) {
     if (floatRun.id !== ctx.update.id) floatRun = { id: ctx.update.id, n: 0 };
