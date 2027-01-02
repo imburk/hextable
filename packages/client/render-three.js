@@ -2191,7 +2191,8 @@ export class ThreeRenderer {
       if (z !== a.zTop) { a.zTop = z; a.el.style.zIndex = z; }
       a.el.style.transform = `translate(${a.at.x + a.dx}px, ${a.at.y}px) translate(-50%, ${a.carry ? '6px' : '-100%'})`;
       // #1881: what is drawn of this label now, for a tap on it (`#namesAt`): the name where it kept its name, the bar and the marks always (the ones that are not shown have no size).
-      const it = drawnBy.get(id); a.boxes = it ? [...(nameless ? (short ? [it.short] : []) : [it.name]), ...it.parts, ...it.bars].filter(Boolean) : null;
+      const it = drawnBy.get(id); a.boxes = it ? [...(nameless ? [] : [it.name]), ...it.parts, ...it.bars].filter(Boolean) : null;
+      if (short && a.boxes) a.boxes.push(it.short);       // #2446: the number that is drawn is part of the creature to a tap
     }
     (this.traceSpots ?? []).forEach((t, i) => { const el = this.traceEls[i], p = el && this.#project(C, t.x, t.y, t.z); if (el) { el.style.display = p ? '' : 'none'; if (p) el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`; } });
     for (const c of this.colEls) { const p = this.#project(C, c.x, c.y, c.z); c.el.style.display = p ? '' : 'none'; if (p) c.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(34px, -50%)`; }
