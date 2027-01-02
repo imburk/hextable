@@ -4,8 +4,6 @@
 import { key as cellKey, col as cellCol, pathTo } from './shared/grid.js';
 import { moveOptions, hostile } from './shared/engine.js';
 
-export const WALK_FIRST_PREF = 'hextable.walkFirst';
-
 // The way a move of `e` to `to` would take: { way: [cell keys, from where it stands to where it stops], feet }, or null where there is nothing to show first: a fight, a creature not of the party, a walk of
 // one space, or a place it cannot stop on (the engine answers that tap itself). `move` lays a party's way as if a hidden foe were not there; a player is sent none, and the DM's copy is read the same way.
 export function walkWay(S, e, to) {

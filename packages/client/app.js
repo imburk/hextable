@@ -71,7 +71,7 @@ import { initCompanions, isSummon, orderText, companionBond, defaultCompanionKin
 import { initFormation, initLeadAsks, formationWhy, leads, whyNoFormation, followersOf, leadAction, lastShape, rememberShape } from './formation.js';
 import * as GM from './groupmove.js';       // #1761: the party walks to a tapped hex together
 import { initDrawer } from './drawer.js';
-import { initSettings } from './settings.js';
+import { initSettings, WALK_FIRST_PREF } from './settings.js';
 import { initUiScale, pageRect, currentK, inRoot, edgeNow } from './uiscale.js';       // #1848: size of text and panels, the edge margin, and rectangles in page pixels
 import { aboutHTML } from './about.js';
 import { VERSION } from './shared/migrate.js';
@@ -144,7 +144,7 @@ import { stillAfter, stillLine, withdrawnWords, askAgain, seatGone, keepAsk, dro
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
 import { createFirstSteps, stepWords, foeToMeet, wayWords, asksEnd, shouldAskEnd, endWords, END_AGAIN_MS, offerItems, inviteFrom, withoutInvite, inviteWords, inviteBack, INVITE_BAD, heldSeat, heldWords } from './firststeps.js';       // #2109
-import { WALK_FIRST_PREF, walkWay, walkWords } from './walkfirst.js';       // #2455
+import { walkWay, walkWords } from './walkfirst.js';       // #2455
 import { initConclusion, logLine, dyingHeroes, dyingLine, tapAsk as dropAskOf } from './conclusion.js';
 import { levelUpHtml, levelReady, levelNext, initLevelCard } from './levelup.js';
 import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList, columned, mostOf, rowName, takenWords } from './heights.js';
