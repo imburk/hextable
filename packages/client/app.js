@@ -41,7 +41,7 @@ import { SKILLS, CHOICES } from './shared/content/schema.js';
 import { gap, under, hasColumn, footprint, regionAt, landing } from './shared/space.js';
 import { tapAttack, attackScore, granted, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, leftWords, stillArmed } from './flurry.js';
 import { coverOf } from './shared/sight.js';
-import { aimLight } from './aimlight.js';      // #1966: light and "unseen" beside the cover words, from the engine's own `sees`
+import { aimLight, closeWords } from './aimlight.js';      // #1966: light and "unseen" beside the cover words, from the engine's own `sees`
 import { SAVES_PAST_COVER } from './shared/effects.js';      // #1763: the saves the engine judges with no cover (Sacred Flame), so the aim hint names none
 import { autoPlays } from './shared/ai.js';
 import { aiAction } from './standin.js';
@@ -608,7 +608,7 @@ function tapFoe(e, tapped, pointer, asked, button = false) {
     const touch = (pointer === 'touch' || pointer === 'pen') && !S.pending && !S.prompt, k = `foe:${tapped.id}`;       // while a question waits nothing is asked: the table answers that the question comes first
     if (touch) {
       if (!(asked && asked.id === e.id && asked.k === k && asked.a === a && askStands(asked, S))) {       // #2109: no clock: it stands until something it was about changes, or a tap elsewhere
-        const note = coverOnly(e, [tapped.id], 'attack').get(tapped.id);       // #2355: what the roll is up against is said before the tap that rolls
+        const note = [coverOnly(e, [tapped.id], 'attack').get(tapped.id), closeOf(e, [tapped.id], 'attack', a)].filter(Boolean).join(', ');       // #2355: what the roll is up against is said before the tap that rolls; #2449: and the foe beside
         const say = `${e.attacks.find((x) => x.id === a)?.name ?? 'Attack'} at ${name(tapped.id)}${note ? ` (${note})` : ''}: tap again to attack`;
         moveAsk = { id: e.id, k, a, foe: tapped.id, stamp: askStamp(S, e.id, tapped.id), at: Date.now(), say, button }; refresh();
         // #2428: the hint bar says it; a toast too only where no bar does (said once).
@@ -784,7 +784,7 @@ function markInfo(e, id) {
     : mode.kind === 'action' ? { type: 'act', actor: e.id, action: mode.id, target: id }
     : mode.kind === 'feature' && !mode.area ? { type: 'feature', actor: e.id, feature: mode.id, target: id, ...(mode.extra ?? {}) }
     : mode.kind === 'spell' && !mode.deliver ? castAct({ target: id }) : null;
-  return { name: name(id), feet: Math.round(gap(S, e.pos, t.pos) * FT), cover: coverOnly(e, [id]).get(id) ?? '', why: probe ? dry(probe) : '', friend: (mode.kind === 'attack' || mode.kind === 'action') && !hostile(t, e) };
+  return { name: name(id), feet: Math.round(gap(S, e.pos, t.pos) * FT), cover: [coverOnly(e, [id]).get(id), closeOf(e, [id])].filter(Boolean).join(', '), why: probe ? dry(probe) : '', friend: (mode.kind === 'attack' || mode.kind === 'action') && !hostile(t, e) };
 }
 // The boxes over the map (#1799: on a desk the hint bar and the action row are not bands: each is a hole), and the part of the map that shows between them (#1823).
 function mapCovers() {
@@ -1011,6 +1011,9 @@ const shortCard = () => typeof matchMedia === 'function' && matchMedia('(max-wid
 const coverButton = () => $('hint-cover') ?? (() => { const el = Object.assign(document.createElement('button'), { type: 'button', id: 'hint-cover', hidden: true }); el.onclick = () => { mode.coverOpen = !mode.coverOpen; refresh(); }; $('aim-note').before(el); return el; })();
 // #1966: what light and sight do to the roll against each of these targets, in the engine's own words (aimlight.js); a player is told only from the state they were sent.
 const sightOf = (e, ids, spellId, kind = mode.kind) => (kind === 'attack' || spellId ? aimLight(S, e, ids, { kind: spellId ? 'spell' : 'attack', sp: spellId ? SPELLS[spellId] : null, dm: isDM() }) : new Map());
+// #2449: a foe beside the shooter, for a ranged weapon or spell attack (aimlight.js `closeWords`): '' otherwise.
+const closeOf = (e, ids, kind = mode.kind, id = mode.id) => (kind === 'attack' || kind === 'spell' ? closeWords(S, e, inTheFight(S, ids), { ...(kind === 'attack' ? { atk: strikeOf(e, id) } : { sp: SPELLS[id] }), dm: isDM() }) : '');
+const closeSentence = (words) => (words ? `. ${words[0].toUpperCase()}${words.slice(1)}` : '');
 // #1750: the cover each of these targets stands behind, as words, for the ones that have any (the aim line names a foe with its cover beside it).
 function coverOnly(e, ids, kind = mode.kind) {
   ids = inTheFight(S, ids);
@@ -2506,7 +2509,7 @@ function refresh() {
         const nearF = r0 ? { name: name(r0.id), feet: Math.round(r0.feet), ...(r0.feet <= reach && r0.why ? { why: r0.why } : {}) } : near, nobodyRow = nearF && wk ? wk.rows.find((r) => name(r.id) === nearF.name) : null;
         const noWalk = nobodyRow && !nobodyRow.plan?.ok && !nobodyRow.plan?.gaveUp && nobodyRow.kind !== 'other' ? noWalkWords(nearF.name, nobodyRow.kind) : nobodyRow?.plan?.timedOut && nobodyRow.kind !== 'other' ? lookingWords(nearF.name) : null;       // #1874: a search the clock cut short says it is going on, never that there is no way
         const tail = walls.length ? `. Tap ${litWall(walls)} to attack it` : '';
-        hint = hl.targets.length ? foeWords(what, hl.targets.map((id) => ({ name: name(id), cover: cover.get(id) })), `${hitWords(a.name, walls, true)}${bad.length ? ` (${bad[0].why})` : ''}`)
+        hint = hl.targets.length ? foeWords(what, hl.targets.map((id) => ({ name: name(id), cover: cover.get(id) })), `${hitWords(a.name, walls, true)}${bad.length ? ` (${bad[0].why})` : ''}${closeSentence(closeOf(e, hl.targets))}`)
           : bad.length ? `${a.name} with ${mode.label}: ${bad[0].why}` : wk?.pick ? `${walkOfferWords({ foe: name(wk.pick.id), kind: wk.pick.kind, feet: Math.round(wk.pick.feet), cost: wk.pick.plan.cost, more: !keyMark && foeIds(e).length > 1 })}${tail}`
           : `${nobodyWords(a.name, reach, nearF)}${noWalk ? `. ${noWalk}` : ''}${tail}`;
         if (wk?.pick) { walkUi = true; walkNow = { foe: wk.pick.id, cost: wk.pick.plan.cost }; }
@@ -2696,11 +2699,11 @@ function refresh() {
           else if (picked.length) {
             const told = spellRoll(sp.def) === 'attack' ? coverOnly(e, picked.filter((x) => S.entities[x]?.pos)) : new Map();       // #2355: cover and dark are said before the die, not only in the log after it
             const who = (x) => name(x) + (sp.harmful && S.entities[x] && !hostile(S.entities[x], e) ? ' (a friend)' : '') + (told.get(x) ? ` (${told.get(x)})` : '');
-            hint = sp.repeat && most > 1 ? `${sp.name}: ${dartWords(picked, most, who)}, then tap the die` : `${sp.name}: ${picked.map(who).join(', ')}. ${most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;       // #2139: the darts not tapped are said before the die
+            hint = sp.repeat && most > 1 ? `${sp.name}: ${dartWords(picked, most, who)}, then tap the die${closeSentence(closeOf(e, picked))}` : `${sp.name}: ${picked.map(who).join(', ')}${closeSentence(closeOf(e, picked))}. ${most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;       // #2139: the darts not tapped are said before the die
           }
           else if (hl.bodies) hint = hl.allies.length || hl.targets.length ? bodyAimWords(sp.name) : noBodyWords(sp.name, sp.range);       // #2387
           else hint = (hl.allies || hl.targets).length ? ((cover) => {       // #2290
-            const folds = !!cover && shortCard(), line = `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${folds && !mode.coverOpen ? '' : cover}`;
+            const folds = !!cover && shortCard(), line = `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${closeSentence(closeOf(e, hl.targets ?? []))}${folds && !mode.coverOpen ? '' : cover}`;       // #2449: never folded away
             if (folds) coverSaid = line;
             return line;
           })(coverHint(e, hl.targets ?? [], sp.id)) : spellNobody(e, sp);

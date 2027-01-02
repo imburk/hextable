@@ -11,7 +11,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { aimLight, aimsAtSight, sightWords, sightBetween } = await imp('aimlight.js');
+const { aimLight, aimsAtSight, sightWords, sightBetween, closeWords, CLOSE_WORDS } = await imp('aimlight.js');
 const { newGame } = await imp('shared/scenario.js');
 const { rollMode } = await imp('shared/engine.js');
 const { view } = await imp('shared/view.js');
@@ -113,4 +113,29 @@ test('a player is told from the light they were sent: the same words as the DM w
   const hv = view(hid.s, ANA);
   assert.equal(aimLight(hv, hv.entities[hid.e.id], [hid.t.id], { kind: 'attack' }).size, 0);
   assert.ok(view(hid.s, DM));
+});
+
+// #2449: the foe beside the shooter, in the engine's own reason ('enemy within 5 ft').
+test('a foe beside a ranged weapon or spell attack is said, as the roll has it', () => {
+  const { s, e, t } = world();
+  const bolt = SPELLS['fire-bolt'], bow = { id: 'shortbow', name: 'Shortbow', type: 'ranged', range: [80, 320], bonus: 4, damage: '1d6', dtype: 'piercing' };
+  assert.equal(closeWords(s, e, [t.id], { sp: bolt, dm: true }), CLOSE_WORDS);
+  assert.equal(closeWords(s, e, [t.id], { atk: bow, dm: true }), CLOSE_WORDS);
+  assert.ok(rollMode(s, e, t, bow).dis.includes('enemy within 5 ft'));
+  assert.equal(closeWords(view(s, ANA), view(s, ANA).entities.fighter, [t.id], { sp: bolt }), CLOSE_WORDS, 'a player is told of a foe their hero sees');
+  assert.equal(closeWords(s, e, [t.id], { atk: swing(e), dm: true }), '', 'a melee attack');
+  assert.equal(closeWords(s, e, [t.id], { sp: SPELLS['shocking-grasp'], dm: true }), '', 'a melee spell attack');
+  assert.equal(closeWords(s, e, [t.id], { sp: SPELLS['sacred-flame'], dm: true }), '', 'a saving throw');
+  t.pos = { ...t.pos, q: e.pos.q + 4 };
+  assert.equal(closeWords(s, e, [t.id], { sp: bolt, dm: true }), '', 'nobody beside');
+});
+
+test('a foe the hero cannot see beside it is not named, though the roll has its Disadvantage', () => {
+  const { s, e, t } = world();
+  e.cond = { ...e.cond, blinded: true };
+  remember(s);
+  assert.ok(rollMode(s, e, t, { type: 'ranged', spell: true, range: [120, 120] }).dis.includes('enemy within 5 ft'), 'the roll does have Disadvantage');
+  const seen = view(s, ANA);
+  assert.ok(seen.entities[t.id], 'and the player is sent the creature');
+  assert.equal(closeWords(seen, seen.entities.fighter, [t.id], { sp: SPELLS['fire-bolt'] }), '');
 });

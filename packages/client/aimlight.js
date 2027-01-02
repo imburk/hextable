@@ -6,6 +6,7 @@
 // The DM holds the whole state: `sees` is asked of it directly, as the roll is. A table that plays by rooms is told of nothing: the words are for the los and light rules.
 import { sees } from './shared/sight.js';
 import { spellRoll } from './shared/effects.js';
+import { rollMode, hostile } from './shared/engine.js';
 
 const BAD = { dark: 'in darkness', 'out of sight': 'out of sight', hidden: 'hidden', invisible: 'invisible', obscured: 'heavily obscured', 'merged with stone': 'merged with stone' };
 const THIN = { dim: 'dim light', obscured: 'lightly obscured' };
@@ -61,4 +62,22 @@ export function aimLight(S, e, ids, { kind = 'attack', sp = null, dm = false } =
     if (w.length) out.set(id, w);
   }
   return out;
+}
+
+// #2449: a foe beside the shooter gives a ranged attack roll Disadvantage (SRD "Ranged Attacks in Close Combat"). The answer is `rollMode`'s own for this attack; only the words are made here. It is the
+// shooter's trouble, whatever the target, so it is said once for an aim. A player is never told of a foe their hero cannot see: the question is put to their state without such creatures, and with no other
+// foe there nothing is said. `atk`: the weapon attack armed; `sp`: the spell's content entry. '' for a melee attack, a spell with no ranged attack roll, or no foe beside.
+export const CLOSE_WORDS = 'a foe within 5 ft of you: Disadvantage';
+const shoots = (steps) => !!steps?.some((x) => x.attack === 'ranged');
+const rangedSpell = (def, name) => (shoots(def.effects) || def.modes?.some((m) => shoots(m.effects)) ? { name, type: 'ranged', spell: true, range: [Infinity, Infinity] } : null);
+export function closeWords(S, e, ids, { atk = null, sp = null, dm = false } = {}) {
+  const shot = sp?.def ? rangedSpell(sp.def, sp.name) : atk?.type === 'ranged' ? atk : null;
+  const id = ids.find((x) => S.entities[x]?.pos);
+  if (!shot || !e?.pos || id === undefined) return '';
+  let W = S;
+  if (!dm) {
+    const lit = sentState(S), unseen = (o) => o.id !== e.id && o.pos && hostile(o, e) && sees(lit, e, o).see === 'no';
+    W = { ...lit, entities: Object.fromEntries(Object.entries(lit.entities).filter(([, o]) => !unseen(o))) };
+  }
+  try { return rollMode(W, W.entities[e.id], S.entities[id], shot).dis.includes('enemy within 5 ft') ? CLOSE_WORDS : ''; } catch { return ''; }       // a state that cannot be judged says nothing
 }
