@@ -86,7 +86,7 @@ test('(4) numbers over one creature wait for the one before; another creature\'s
   assert.ok(Math.abs(floatDelay(free, 'sk4', 10.1) - (2 * FLOAT_GAP - 0.1)) < 1e-9);
   assert.equal(floatDelay(free, 'sk5', 10.1), 0);
   assert.ok(Math.abs(floatDelay(free, 'sk5', 20, 0.28) - 0.28) < 1e-9, 'a stagger already given is kept');
-  assert.match(readFileSync(join(here, '../app.js'), 'utf8'), /R\.floater\(f\[0\], f\[1\], f\[2\], floatDelay\(floatFree, f\[0\]/);
+  assert.match(readFileSync(join(here, '../app.js'), 'utf8'), /R\.floater\(f\[0\], words, f\[2\], floatDelay\(floatFree, f\[0\]/);
 });
 
 // (14) One replay card mixed two results.
