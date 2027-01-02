@@ -488,7 +488,7 @@ const ACTS = { dash: 'took the Dash action', disengage: 'took the Disengage acti
   condition: 'had a condition changed', place: 'was placed', remove: 'was removed', setLight: 'had their light changed', hide: 'tried to hide',
   feature: 'used a feature', stand: 'stood up', shortRest: 'took a Short Rest', setSheet: 'had their sheet set', rollHp: 'rolled Hit Points', rerollHp: 'rolled a Hit Point die again', rollAbilityScores: 'rolled ability scores', rerollAbilityScore: 'rolled an ability score again', levelUp: 'levelled up', respell: 'changed their spells', equip: 'put on or took off an item', shield: 'put a Shield away or took it up', wield: 'drew or stowed a weapon', attune: 'chose an item to attune to',
   diceFrom: 'chose which dice they roll themselves',
-  forgoMove: 'gave up their movement', exchange: 'changed coins', drop: 'dropped something', pickUp: 'picked something up', escape: 'tried to escape a grapple', stabilize: 'tried to stabilize a creature' };
+  forgoMove: 'gave up their movement', exchange: 'changed coins', drop: 'dropped something', pickUp: 'picked something up', escape: 'tried to escape a grapple', stabilize: 'tried to stabilize a creature', help: 'took the Help action' };
 
 // How a formation reads in a step's label (engine/world.js, SHAPES).
 const SHAPE_WORDS = { column: 'in single file', pairs: 'two abreast', line: 'four across', wedge: 'in a wedge', held: 'as they stand' };

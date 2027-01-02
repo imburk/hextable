@@ -6,6 +6,7 @@
 //          them (the DM applies the spell), Dispel Magic takes the spell to be on each.
 //   level: for a spell, the level it was cast at (the slot's, or the spell's own; 0 for a cantrip): what Dispel Magic reads (state version 31).
 //          A spell's effect without one (a bound effect, one from before version 31 the migration could not read) counts at the spell's own level.
+//   help: 'attack' | 'check' (the Help action, engine/features.js: a one-use part with `help: { side, quiet? }`; it ends at the start of its source's next turn)
 //   until: null (only the DM ends it) | { clock } (world time, in minutes)
 //          | { enc, round, turn? } (in a fight: the start of `turn`'s turn in that round, the creature whose turn it was when the effect began,
 //            or the source's when there is no `turn`: an effect saved before #993; `turn` is not sent to players, view.js.
@@ -284,7 +285,7 @@ export function endEffect(s, ev, fx, why) {
   s.effects = s.effects.filter((x) => x !== fx);
   for (const p of fx.parts) endPart(s, ev, fx, p);
   if (fx.outlined) endOutline(s, ev, fx);
-  ev.push({ type: 'effectEnd', fx: fx.id, name: fx.name, source: fx.source, targets: targetsOf(fx), why, ...(secret ? { hiddenGlyph: true } : {}), ...(fx.kid ? { kid: true } : {}) });
+  ev.push({ type: 'effectEnd', fx: fx.id, name: fx.name, source: fx.source, targets: targetsOf(fx), why, ...(secret ? { hiddenGlyph: true } : {}), ...(fx.kid ? { kid: true } : {}), ...(fx.help ? { help: true } : {}) });
   // What the spell does when it ends, to the creatures it marked (an `afterEnd` step: Haste's lethargy), once the effect is gone: however it ended.
   for (const m of fx.after ?? []) ON.after?.(s, ev, fx, m, starting === m.target);
 }
@@ -508,6 +509,7 @@ function boundary(s, ev, e, kit, when) {
 function boundaryRun(s, ev, e, kit, when) {
   const enc = s.encounter, now = turnKey(s);
   for (const fx of [...effectsOf(s)]) {
+    if (when === 'turnStart' && fx.help && fx.source === e.id) { endEffect(s, ev, fx, 'its time ran out'); continue; }      // the Help action: the helper's next turn, whatever the clock says
     if (when === 'turnStart' && fx.until?.enc === enc?.id && e.id === (fx.until.turn ?? fx.source) && enc.round >= fx.until.round) { expire(s, ev, fx); if (!effectsOf(s).includes(fx)) continue; }
     for (const p of fx.parts) {
       if (p.ended || !p.ends) continue;
@@ -542,6 +544,7 @@ export const turnEnded = (s, ev, e, kit) => { boundary(s, ev, e, kit, 'turnEnd')
 export function fightOver(s, ev) {
   const enc = s.encounter;
   for (const fx of [...effectsOf(s)]) {
+    if (fx.help === 'attack') { endEffect(s, ev, fx, 'the fight ended'); continue; }      // a distraction is a fight's
     if (fx.until?.enc === enc.id) fx.until = { clock: s.clock + Math.max(0, fx.until.round - enc.round) * ROUND };
     for (const p of fx.parts) if (!p.ended && (p.ends?.on === 'turnStart' || p.ends?.on === 'turnEnd')) {
       // A second save (`ends.second`) that was still to come: there is no turn to make it at. The condition ends as any waiting for a turn does, and the DM is told what is left to it (the DM alone: `partial`, no actor).
