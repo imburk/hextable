@@ -79,3 +79,5 @@ body.drawer-open .level-card, body.drawer-modal .level-card, body.rp-open .level
 .cc-how summary::after { content: '\203a'; color: var(--muted); font-size: 24px; line-height: 1; }
 .cc-how[open] summary::after { transform: rotate(90deg); }
 .cc-how .note { margin: 0 0 6px; }
+/* #2443: under the shop's "is open" banner, which ends lower than these lines would start. */
+body:has(#shop-toast:not([hidden])) :is(#cc-wait, #cc-chip) { top: calc(max(10px, var(--safe-t)) + 134px); }

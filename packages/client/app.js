@@ -1714,7 +1714,7 @@ function hitHover(walls, hl) {
   hl.area = o ? o.hexes : [];
   return o ?? null;
 }
-const CP = initCompanions({ state: () => S, act: (a) => act(a), toast: (m) => toast(m), dry, setMode: (m) => setMode(m), move: MOVE, mode: () => mode, render: () => refresh(), selected: () => selId });
+const CP = initCompanions({ state: () => S, act: (a) => act(a), toast: (m) => toast(m), dry, setMode: (m) => { setMode(m); if (m.kind === 'recall' && innerWidth <= NARROW_PX) bringIn(m.actor); }, move: MOVE, mode: () => mode, render: () => refresh(), selected: () => selId });
 
 // ---------- rendering the UI ----------
 // Cast a spell that has nothing to aim on the spot, or arm it (or put it down again if it is armed).
@@ -4533,7 +4533,7 @@ const KB = createWalker({
     if (ahead) lastDir[id] = yawFacing(gridOf(S.map), d.dq, d.dr);      // a step back or to the side leaves the view (and Space) where it was
     if (ahead && follow) R.face(lastDir[id], reducedMotion());
     const b = S.encounter?.budget;
-    if (b && current(S) === id) toast(`${name(id)}: Move ${Math.floor(b.move)} ft left`, true);
+    if (b && current(S) === id) toast(`${name(id)}: Move ${Math.floor(waysLeft(S, S.entities[id]).walk)} ft left`, true);       // a rider's are its mount's (#2443)
   },
 });
 function flyKey(how) { const e = S.entities[selId]; if (mode.kind !== 'fly') return flyOpen(e); flyStep(e, how); }

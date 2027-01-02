@@ -13,7 +13,7 @@
 //
 // The client decides nothing: totals, shares, who counts and the refusals are the engine's. A number typed in the form is sent as typed;
 // the engine says whether it is a whole number of XP. What is not a rule here (grouping "Goblin x3", thousands commas) is presentation.
-import { xpFor, levelForXp, foeCarry, lootPlan, specName, packageable } from './shared/rewards.js';
+import { xpFor, levelForXp, foeCarry, lootPlan, specName, packageable, nothingToGive } from './shared/rewards.js';
 import { nearObject, objectName, objectShown } from './shared/engine.js';
 import { formatCoins } from './shared/market.js';
 import { gearWeapon } from './shared/weapons.js';
@@ -154,7 +154,7 @@ export function tapAsk(S, e, to, ways) {
   return `This takes ${who} down to ${the(lv?.name ?? lv?.id ?? 'lower level')} (${feet} ft). Tap again`;
 }
 // Whether a player sees the wait line: the rewards are pending, and no fight runs (while one does, the turn line is the news; the line comes back when it ends).
-export const waitShown = (st, dm) => !!st?.conclusion?.pending && !dm && !st.encounter;
+export const waitShown = (st, dm) => !!st?.conclusion?.pending && !st.conclusion.empty && !dm && !st.encounter;
 // #2050: "The fight is over. The DM is working out the rewards." stood over every phone's map for as long as the rewards were unsettled (twenty minutes at a rehearsal). The long words stay WAIT_MS from the first time
 // this fight's wait was shown, then give way to a short line (#2338); the fight's end stays in the log. `prev` is { fight, at } (or null); -> { mem, fresh }.
 export const WAIT_MS = 12000;
@@ -357,7 +357,7 @@ export function initConclusion(ctx) {
     if (dmBox) { dmBox.hidden = !pendingDM; $('dm-rewards-open').hidden = !pendingDM; }
     if (!c || c.pending || !calm) { if (!c || c.pending) { wrap.hidden = chip.hidden = true; wrap.textContent = ''; key = ''; document.body.classList.remove('cc-open'); } return; }
     let show = false;
-    if (pendingDM) { show = later !== c.fight; chip.hidden = show || held; }
+    if (pendingDM) { show = later !== c.fight; chip.hidden = show || held || nothingToGive(c); }       // #2443: nothing to give, no line; the DM tab still opens the card
     else { chip.hidden = true; show = c.published === true && !isSeen(c) && !(doneSolo === c.fight); }
     show = show && !held;
     wrap.hidden = !show; document.body.classList.toggle('cc-open', show);

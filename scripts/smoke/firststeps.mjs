@@ -68,7 +68,10 @@ async function solo(browser, url, label, opts) {
         if (/Tap End turn again/.test(await page.evaluate(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.textContent; }))) throw new Error('the question outlived its turn');
       });
       await run.do('after the fight the last line; Hide tips ends them, over a reload too', async () => {
-        await calm(page); await page.evaluate(() => window.hextable.act({ type: 'endEncounter' })); await calm(page);
+        await calm(page);
+        // #2443: a fight with nothing defeated leaves no rewards line, so a foe is downed first for there to be rewards to wait for.
+        await page.evaluate(() => { const h = window.hextable; h.act({ type: 'setHp', actor: h.state.encounter.order.map((o) => h.state.entities[o.id]).find((e) => e?.side === 'foe' && e.hp > 0).id, hp: 0 }); }); await calm(page);
+        await page.evaluate(() => { const h = window.hextable; if (h.state.encounter) h.act({ type: 'endEncounter' }); }); await calm(page);
         await waitShown(page, '#cc-chip'); if (await tip(page)) throw new Error('a line stands while the rewards wait, over their button');
         await press(page, touch, '#cc-chip'); await waitShown(page, '#cc [data-cc="publish"]'); await press(page, touch, '#cc [data-cc="publish"]'); await calm(page);
         if (await shown(page, '#cc [data-cc="continue"]')) await press(page, touch, '#cc [data-cc="continue"]');
