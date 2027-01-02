@@ -77,11 +77,15 @@ const SHAPES = { cylinder: 'column', sphere: 'sphere', cube: 'cube', cone: 'cone
 
 // #2453: the engine's note of the objects a fire cannot judge (engine/objectsteps.js) names every one of them. With more than three, the line is what the DM decides and the first names; the
 // engine's own words, all the names, are folded under More. '' for any other card.
-function burnLine(c) {
-  if (c?.kind !== 'manual') return '';
+// The names that note is about (one or more), or none for any other card.
+function burnNames(c) {
+  if (c?.kind !== 'manual') return [];
   const text = String(c.text ?? ''), lead = `${c.name}: `;
-  const m = /^(.+) in the area have no burning state\. The DM says whether /.exec(text.startsWith(lead) ? text.slice(lead.length) : text);
-  const names = m ? m[1].split(/, (?![^()]*\))/) : [];       // a comma inside a name's brackets is part of the name
+  const m = /^(.+) in the area (?:has|have) no burning state\. The DM says whether /.exec(text.startsWith(lead) ? text.slice(lead.length) : text);
+  return m ? m[1].split(/, (?![^()]*\))/) : [];       // a comma inside a name's brackets is part of the name
+}
+function burnLine(c) {
+  const names = burnNames(c);
   return names.length > 3 ? `You decide what catches fire: ${names.length} things in the area, among them ${names.slice(0, 3).join(', ')}. The game set none of them alight.` : '';
 }
 
@@ -89,7 +93,7 @@ function burnLine(c) {
 // (`dmSentences`, #2354); "Nothing to do" only where neither is so, and a homebrew spell with nothing to move is said whole. Of a manual spell's, that
 // the game applied none of it. Of any other card, its first sentence (`textParts`); a "You run" card says that nothing is rolled for you. `more` is what the line leaves out, folded under "More" (it is
 // the spell's whole description for a standing note, so the long text of Moonbeam is one line and a fold). -> { line, more }
-export function leftLine(c, f) {
+export function leftLine(c, f, cards = []) {
   if (c?.kind === 'run') return { line: 'Nothing is rolled or applied for you: read each ability under More.', more: '' };
   const burn = burnLine(c);
   if (burn) return { line: burn, more: String(c.text) };
@@ -97,6 +101,10 @@ export function leftLine(c, f) {
   if (sp?.tier === 'assist') {
     const did = didOf(sp), shape = SHAPES[sp.target?.area?.shape] ?? 'area';
     const dm = dmSentences(sp.id, c.text);
+    // #2457: where the note of what the fire caught stands as its own card, that one asks the DM what burns; the spell's card says only what that one does not.
+    if (!sp.again?.move && /flammable/.test(dm ?? '') && cards.some((o) => o.name === c.name && o.actor === c.actor && burnNames(o).length)) {
+      return { line: 'Anything else the fire should reach, such as an object not found yet.', more: String(c.text) };
+    }
     if (!sp.again?.move) return dm === null ? { line: String(c.text), more: '' } : { line: dm || `Nothing to do: ${did}.`, more: String(c.text) };
     return { line: `Move the ${shape} ${Number.isInteger(sp.again.move) ? `up to ${sp.again.move} feet ` : ''}if the caster asks. ${dm || `${did[0].toUpperCase()}${did.slice(1)}.`}`, more: String(c.text) };
   }
@@ -276,7 +284,7 @@ export function initTodo({ mount, state, isDM, act, toast, place, waitLine = nul
       : `<b>${esc(c.name || 'A note for you')}</b>${c.actor && s.entities[c.actor] ? `<span class="todo-who">${esc(s.entities[c.actor].name)}</span>` : ''}${c.count > 1 ? `<span class="todo-count">×${c.count}</span>` : ''}`;
     const fold = (k, label, inner) => `<details class="todo-fold" data-fold="${c.n}:${k}"${opened.has(`${c.n}:${k}`) ? ' open' : ''}><summary>${label}</summary>${inner}</details>`;
     // The line first (`leftLine`), what to ask under it where the card has any, and the rest folded under "More".
-    const left = leftLine(c, f), line = `<p class="todo-text todo-left">${esc(left.line)}</p>`;
+    const left = leftLine(c, f, open()), line = `<p class="todo-text todo-left">${esc(left.line)}</p>`;
     const more = c.kind === 'run'
       ? fold('text', 'More', c.runs.map((r) => `<details><summary>${esc(r.name)}</summary><p class="note">${esc(r.text)}</p></details>`).join('') + '<p class="note">The engine does not run these. Nothing is rolled or applied for you.</p>')
       : left.more ? fold('text', 'More', `<p class="todo-text todo-rest">${esc(left.more)}</p>`) : '';
