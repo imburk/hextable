@@ -80,6 +80,12 @@ async function pass(browser, url, label, opts) {
           }, tries);
           if (!pick || pick.x < 5 || pick.y < 5 || !(await onCanvas(page, pick.x, pick.y))) continue;
           await settle(page, 'fighter');
+          await page.evaluate(() => { document.getElementById('toast').textContent = ''; });
+          await tapAt(page, touch, pick.x, pick.y);
+          // #2455: a walk of more than one space first draws the way and says its length; the same hex again walks it.
+          try { await wait(page, () => /ft by the way drawn/.test(document.getElementById('toast').textContent), null, 3000); } catch { continue; }       // that hex was not open: try another
+          await sleep(400);
+          if (JSON.stringify(await party()) !== JSON.stringify(from)) throw new Error('the first tap of a long walk moved the party');
           await tapAt(page, touch, pick.x, pick.y);
           try { await wait(page, (f) => { const p = window.hextable.state.entities.fighter.pos; return p.q !== f.q || p.r !== f.r; }, from.find((x) => x.id === 'fighter'), 3000); moved = true; } catch { /* that hex was not open: try another */ }
         }
