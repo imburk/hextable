@@ -29,6 +29,10 @@ const defOf = (line) => { for (const t of ['items', 'weapons', 'armour']) if (ty
 // The characters this person may shop with: a player's own, alive; for the DM every hero.
 export const shoppers = (state, userId, dm = false) => Object.values(state?.entities ?? {}).filter((e) => e.side === 'party' && e.abil && !e.dead && (dm ? e.kind === 'pc' : !!userId && ownerOf(state, e) === userId));
 
+// Who is offered at a shop's head (#2447): at a store, a companion with no purse is left out beside its master (it has nothing to pay with, and no shop rule says it buys).
+// A pile still offers it: it may carry what is taken.
+export const shopperList = (state, shop, userId, dm = false) => shoppers(state, userId, dm).filter((e) => shop?.kind === 'loot' || e.kind === 'pc' || !e.bond || e.coins !== undefined);
+
 // ---------- the DM's side ----------
 // A shop of the DM's own state in the shape a player is sent one, prices and all, made by the same function that makes theirs (view-shops.js), as if it were shown and its
 // hidden specials revealed; then what players are not told is marked: `hidden` on each such line, and `shown`. `dm` says whose it is, `real` is the shop itself.
@@ -412,7 +416,7 @@ export function initShop({ act, state, me, isPlayer, isDM, toast = () => {}, nam
   }
   function draw() {
     const shop = shopNow(); if (!shop) return close();
-    const s = state(), mine = shoppers(s, me(), isDM());
+    const s = state(), mine = shopperList(s, shop, me(), isDM());
     if (!mine.some((e) => e.id === who)) who = (mine.find((e) => e.id === selected()) ?? mine[0])?.id ?? null;
     const loot = shop.kind === 'loot', e = s.entities[who], rows = loot ? lootRows(shop, fresh.get(shop.id)) : selling ? goods(shop, e).map((r) => ({ ...r, priceText: r.priceText ?? 'No offer', stock: r.count > 1 ? `${r.count} carried` : '', out: r.price === undefined })) : rowsOf(shop, who, fresh.get(shop.id)), at = rows.find((r) => r.id === line);
     if (!at) line = null;

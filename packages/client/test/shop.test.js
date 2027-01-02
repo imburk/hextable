@@ -385,3 +385,13 @@ test('a haggle still waiting is listed for the DM after a reload', () => {
   assert.match(app, /kind === 'haggle'\) SHOP\.look\(id\)/);
 });
 
+// #2447: at a store, a companion with no purse is not offered as a shopper beside its master.
+test('a companion with no purse is not a shopper at a store', () => {
+  const { s } = table();
+  const pet = { id: 'fang', side: 'party', kind: 'monster', abil: {}, bond: { to: 'fighter', kind: 'pet' }, name: 'Fang' };
+  const t = { ...s, entities: { ...s.entities, fang: pet } }, ids = (shopNow) => SH.shopperList(t, shopNow, 'pat').map((e) => e.id).sort();
+  assert.deepEqual(ids({ kind: 'store' }), ['fighter']);
+  assert.deepEqual(ids({ kind: 'loot' }), ['fang', 'fighter'], 'a pile: it may carry');
+  pet.coins = { gp: 1 };
+  assert.deepEqual(ids({ kind: 'store' }), ['fang', 'fighter'], 'with a purse it may pay');
+});
