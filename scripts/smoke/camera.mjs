@@ -34,7 +34,14 @@ export default async function (browser, url) {
           });
           if (!spot) throw new Error('no floor to tap');
           const before = await state(page, (S) => `${S.entities.fighter.pos.q},${S.entities.fighter.pos.r}`);
+          // #2455: two or more spaces off, the first tap only shows the way; the same floor again walks it.
+          await page.evaluate(() => { document.getElementById('toast').textContent = ''; });
           await tap(spot.p.x, spot.p.y);
+          await wait(page, () => /ft by the way drawn/.test(document.getElementById('toast').textContent));
+          await sleep(400);
+          if ((await state(page, (S) => `${S.entities.fighter.pos.q},${S.entities.fighter.pos.r}`)) !== before) throw new Error('the first tap of a long walk moved the fighter');
+          const again = await page.evaluate((c) => window.hextable.R.screenOf(c), spot.c);
+          await tap(again.x, again.y);
           await wait(page, (b) => { const p = window.hextable.state.entities.fighter.pos; return `${p.q},${p.r}` !== b; }, before);
           await calm(page);
         };

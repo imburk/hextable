@@ -1,7 +1,7 @@
 import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closeMenu, panelTab, openTab, waitShown, chipPick, viewStill } from './lib.mjs';
 
 // ---------- using a map object from a distance (issue #1918) ----------
-// A lever three hexes from the fighter, free roaming. One tap on it shows a card with "Pull"; one tap on that walks the hero to the nearest cell from which the engine lets it pull, and pulls: two taps in all
+// A lever three hexes from the fighter, free roaming. One tap on it shows a card with "Pull"; a tap on that shows the way (#2455), and the next walks the hero to the nearest cell from which the engine lets it pull, and pulls: three taps in all
 // (before: a tap walked the hero onto the lever's own cell, and the pull took the menu, the sheet, the Use tab and the row). Then a second lever four hexes off: the sheet's Use list holds it greyed with how far,
 // and its row does the same walk and pull. Last, a hero standing on a lever's cell: a tap on the hero asks "the hero / the lever". At 1280x800 with a mouse and 390x844 with touch.
 async function pass(browser, url, label, opts) {
@@ -12,7 +12,7 @@ async function pass(browser, url, label, opts) {
       const shot = (n) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-objectuse-${n}.png` }) : null);
       const st = (id) => state(page, (S, i) => S.map.objects.find((o) => o.id === i)?.state, id);
       const heroPos = () => state(page, (S) => S.entities.fighter.pos);
-      let taps = 0, cells;
+      let taps = 0, cells, start;
       const look = async (hex) => {       // the camera over a hex; its page point
         await page.evaluate(async (t) => { const G = (await import('./shared/grid.js')).gridOf(window.hextable.state.map), R = window.hextable.R, w = G.toWorld(t); R.cam.x = w.x; R.cam.z = w.z; R.cam.goal = null; R.cam.dist = 22; }, hex);
         await sleep(700);
@@ -21,6 +21,15 @@ async function pass(browser, url, label, opts) {
         return pt;
       };
       const press = async (sel) => { taps++; await (touch ? page.locator(sel).tap() : page.locator(sel).click()); };
+      // #2455: a press that would walk more than one space first only asks: the row says "Tap again", the way is drawn, nobody moves.
+      const asksFirst = async (sel) => {
+        const from = await heroPos();
+        await press(sel);
+        await wait(page, (q) => /Tap again/.test(document.querySelector(q)?.textContent ?? ''), sel);
+        await sleep(400);
+        const now = await heroPos();
+        if (now.q !== from.q || now.r !== from.r) throw new Error('the first press moved the hero');
+      };
 
       await run.do('levers 3 and 4 hexes from the fighter, on free cells the fighter can walk to', async () => {
         await open(page, url); await playSolo(page);
@@ -40,6 +49,7 @@ async function pass(browser, url, label, opts) {
 
       await run.do('one tap on the lever shows its card with Pull and what it takes to get there; the hero has not moved', async () => {
         const from = await heroPos(), pt = await look(cells.a);
+        start = from;
         taps = 0; await tapAt(page, touch, pt.x, pt.y); taps++;
         await wait(page, () => !document.getElementById('use-card').hidden);
         const card = await page.evaluate(() => { const c = document.getElementById('use-card'); return { text: c.textContent.replace(/\s+/g, ' ').trim(), btn: [...c.querySelectorAll('button')].map((b) => ({ t: b.textContent.trim(), h: Math.round(b.getBoundingClientRect().height) })), r: c.getBoundingClientRect().toJSON() }; });
@@ -62,10 +72,11 @@ async function pass(browser, url, label, opts) {
         await wait(page, () => !document.getElementById('use-card').hidden);
       });
 
-      await run.do('one tap on Pull walks the hero beside the lever and pulls it: two taps in all, and the hero never stood on the lever', async () => {
+      await run.do('one tap on Pull only asks, showing the way (#2455); the next walks the hero beside the lever and pulls it: three taps in all, and the hero never stood on the lever', async () => {
+        await asksFirst('#use-card [data-verb="pull"]');
         await press('#use-card [data-verb="pull"]');
         await wait(page, () => window.hextable.state.map.objects.find((o) => o.id === 'lev1').state === 'down', null, 15000);
-        if (taps !== 2) throw new Error(`${taps} taps`);
+        if (taps !== 3) throw new Error(`${taps} taps`);
         const d = await page.evaluate(async () => { const { gridOf } = await import('./shared/grid.js'), s = window.hextable.state; return gridOf(s.map).dist(s.entities.fighter.pos, s.map.objects.find((o) => o.id === 'lev1').at); });
         if (d !== 1) throw new Error(`the hero stands ${d} hexes from the lever, not beside it`);
         if (!(await page.evaluate(() => document.getElementById('use-card').hidden))) throw new Error('the card is still open');
@@ -78,6 +89,11 @@ async function pass(browser, url, label, opts) {
         if (!row) throw new Error('no row for the far lever');
         if (!/Lever 2, \d+ ft: walk and pull/.test(row.t) || !row.far || row.off !== 'false') throw new Error(`row: ${JSON.stringify(row)}`);
         await shot('3-use-list');
+        // Back to where the walk to lever 2 is several spaces (beside lever 1 it may be one, which is one press).
+        await page.evaluate((c) => window.hextable.act({ type: 'place', actor: 'fighter', to: c }), start);
+        await wait(page, (c) => { const p = window.hextable.state.entities.fighter.pos; return p.q === c.q && p.r === c.r; }, start);
+        await sleep(300);
+        await asksFirst('#ap-use [data-row="usefar:lev2:pull"]');
         await press('#ap-use [data-row="usefar:lev2:pull"]');
         await wait(page, () => window.hextable.state.map.objects.find((o) => o.id === 'lev2').state === 'down', null, 15000);
       });
@@ -210,6 +226,13 @@ async function pile(browser, url, label, opts) {
         if (!c.text.includes(THING) || !/walk \d+ ft first/.test(c.text) || !/Walk there first/.test(c.text)) throw new Error(`card says: ${c.text}`);
         if (c.low || !c.on) throw new Error(`the card: ${JSON.stringify(c)}`);
         await shot('2-far');
+        // #2455: a walk of more than one space first shows its way.
+        const from = await state(page, (S) => S.entities.fighter.pos);
+        await press('#use-card [data-verb^="pick:"]');
+        await wait(page, () => /Tap again/.test(document.getElementById('use-card').textContent));
+        await sleep(400);
+        const now = await state(page, (S) => S.entities.fighter.pos);
+        if (now.q !== from.q || now.r !== from.r || (await carried())) throw new Error('the first tap walked or picked up');
         await press('#use-card [data-verb^="pick:"]');
         await wait(page, () => !window.hextable.state.map.objects.some((o) => o.def === 'pile'), null, 15000);
         if (!(await carried())) throw new Error('the thing is not carried');
@@ -289,7 +312,7 @@ async function phoneTaps(browser, url, label, opts) {
       const page = await ctx.newPage(); run.watch(page);
       const shot = (n) => (process.env.SMOKE_SHOTS ? page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-phonetaps-${n}.png` }) : null);
       let at;
-      await run.do('a stair up from the fighter to a shut door: the top step is walked to with one tap, and the door still opens its card', async () => {
+      await run.do('a stair up from the fighter to a shut door: the top step is walked to (a first tap shows the way, #2455; the second walks), and the door still opens its card', async () => {
         await open(page, url); await playSolo(page);
         await closeMenu(page);
         at = await page.evaluate(async () => {
@@ -320,6 +343,14 @@ async function phoneTaps(browser, url, label, opts) {
         const mid = await page.evaluate(([a, b]) => window.hextable.R.screenOf({ q: (a.q + b.q) / 2, r: (a.r + b.r) / 2, z: a.z }), [at.A, at.B]);
         const gap = Math.hypot(mid.x - pt.B.x, mid.y - pt.B.y);
         if (!(gap <= 40)) throw new Error(`the step's middle is ${Math.round(gap)} px from the door: the step does not reproduce the finding`);
+        // #2455: three spaces off, the first tap only shows the way; no card opens and nobody moves.
+        const from = await state(page, (S) => S.entities.fighter.pos);
+        await tapAt(page, touch, pt.B.x, pt.B.y);
+        await wait(page, () => /ft by the way drawn/.test(document.getElementById('toast').textContent) && !document.getElementById('toast').hidden);
+        await sleep(400);
+        const still = await state(page, (S) => S.entities.fighter.pos);
+        if (still.q !== from.q || still.r !== from.r || !(await page.evaluate(() => document.getElementById('use-card').hidden))) throw new Error('the first tap moved or opened a card');
+        pt = await look();
         await tapAt(page, touch, pt.B.x, pt.B.y);
         await wait(page, (b) => { const p = window.hextable.state.entities.fighter.pos; return p.q === b.q && p.r === b.r; }, at.B, 15000);
         if (!(await page.evaluate(() => document.getElementById('use-card').hidden))) throw new Error('a card opened on the way up');
@@ -382,8 +413,8 @@ async function phoneTaps(browser, url, label, opts) {
 export default async function (browser, url) {
   await phoneTaps(browser, url, 'a stair step beside a door, and the strike button, at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await phoneTaps(browser, url, 'a stair step beside a door, and the strike button, at 1280x800', { viewport: { width: 1280, height: 800 } });
-  await pass(browser, url, 'a lever three hexes away is used in two taps at 1280x800', { viewport: { width: 1280, height: 800 } });
-  await pass(browser, url, 'a lever three hexes away is used in two taps at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await pass(browser, url, 'a lever three hexes away is used in three taps at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await pass(browser, url, 'a lever three hexes away is used in three taps at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const DESK = { viewport: { width: 1280, height: 800 } }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
   await pile(browser, url, 'a pile on the ground is picked up from a tap on it at 1280x800', DESK);
   await pile(browser, url, 'a pile on the ground is picked up from a tap on it at 390x844 with touch', PHONE);
