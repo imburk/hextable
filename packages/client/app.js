@@ -3545,8 +3545,8 @@ function floorProbe(e, tapped) {
 // #2455 (walkfirst.js): the way of a long walk outside a fight, drawn before it is taken. It stands in `moveAsk` (`way`, `stamp`) until another tap, another hero or a change to what it was asked about; no clock.
 const longWay = (e, to) => (prefs.get(WALK_FIRST_PREF) === false ? null : walkWay(previewState(S, e), e, to));
 const wayAsk = (id, to, way, say) => ({ id, k: cellKey(to), at: Date.now(), say, ...(way ? { way: way.way, stamp: askStamp(S, id) } : {}) });
-// Was this very walk the one asked about? With a way drawn, the way now must be the one that was drawn; else (a drop, an Opportunity Attack) the question lasts MOVE_ASK_MS.
-const askedWalk = (asked, id, to, way) => !!asked && asked.id === id && asked.k === cellKey(to) && (asked.way ? asked.way.join() === way?.way.join() : !way && Date.now() - asked.at < MOVE_ASK_MS);
+// Was this very walk the one asked about? With a way to show, the way now must be the one that was drawn (no clock); else (a drop, an Opportunity Attack) the question lasts MOVE_ASK_MS, at each call.
+const askedWay = (asked, id, to, way) => !!asked && asked.id === id && asked.k === cellKey(to) && asked.way?.join() === way.way.join();
 function wayDrawn() {
   const a = moveAsk; if (!a?.way) return null;
   if (a.id === (mode.kind === 'party' ? mode.id : selId) && (mode === MOVE || mode.kind === 'party') && a.stamp === askStamp(S, a.id)) return a;
@@ -3775,7 +3775,7 @@ R.onTap = (raw0) => {
         const spot = cellAt(row, to);
         if (!spot) return toast(`${e.name} can't reach that ${atRow(e, row)}.`);
         const way = longWay(e, spot.h), say = way && walkWords(way.feet, isDM() && !T.solo ? name(e.id) : '');
-        if (way && !askedWalk(asked, e.id, spot.h, way)) { moveAsk = wayAsk(e.id, spot.h, way, say); refresh(); return toast(say, true, 4500); }
+        if (way && !askedWay(asked, e.id, spot.h, way)) { moveAsk = wayAsk(e.id, spot.h, way, say); refresh(); return toast(say, true, 4500); }
         return act({ type: 'move', actor: e.id, to: spot.h });
       } }
     // #1741: a tap on the space the creature already stands in is no move ("Can't get there"): it says so.
@@ -3786,7 +3786,7 @@ R.onTap = (raw0) => {
     const way = longWay(e, to);       // #2455
     const say = theirs ? (ask ? `${theirs} ${ask}` : `${theirs} Tap again to move them.`) : ask ?? (way && walkWords(way.feet, isDM() && !T.solo ? name(e.id) : ''));
     if (say) {
-      if (!askedWalk(asked, e.id, to, way)) { moveAsk = wayAsk(e.id, to, way, saidOnce(say)); if (way) refresh(); return toast(saidOnce(say), true, 4500); }
+      if (!(way ? askedWay(asked, e.id, to, way) : asked && !asked.way && asked.id === e.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = wayAsk(e.id, to, way, saidOnce(say)); if (way) refresh(); return toast(saidOnce(say), true, 4500); }
       $('toast').hidden = true;       // the question is answered
     } else if (isDM() && !T.solo && e.side === 'party') toast(`Moving ${name(e.id)}.`, true);       // #1724: the DM's tap moves the selected hero: say which
     lastMove = { hex: to, at: Date.now() };       // if the arena refuses it, the edge nearest this hex flashes (T.on.error)
@@ -4068,7 +4068,7 @@ function partyTap(asked, hex, at) {
   const way = longWay(lead, to);       // #2455: the leader's way; the others walk after
   const ask = (aloft(S, lead) ? null : tapAsk(S, lead, to, () => moveOptions(previewState(S, lead), lead))) ?? (way && walkWords(way.feet, shownName(S, lead)));
   if (ask) {
-    if (!askedWalk(asked, lead.id, to, way)) { moveAsk = wayAsk(lead.id, to, way, saidOnce(ask)); if (way) refresh(); return toast(saidOnce(ask), true, 4500); }
+    if (!(way ? askedWay(asked, lead.id, to, way) : asked && !asked.way && asked.id === lead.id && asked.k === cellKey(to) && Date.now() - asked.at < MOVE_ASK_MS)) { moveAsk = wayAsk(lead.id, to, way, saidOnce(ask)); if (way) refresh(); return toast(saidOnce(ask), true, 4500); }
     $('toast').hidden = true;
   }
   lastMove = { hex: to, at: Date.now() };
