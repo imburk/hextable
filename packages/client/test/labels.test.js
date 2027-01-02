@@ -1,7 +1,7 @@
 // Which name labels keep their name where they would overlap (#1845, labels.js): who keeps it, the margin before a name returns, the order.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keepNames, tierOf, meets, MARGIN, TIER, leadWords } from '../labels.js';
+import { keepNames, numberOf, shortRect, tierOf, meets, MARGIN, TIER, leadWords } from '../labels.js';
 
 const at = (x, y = 0, w = 60, h = 14) => ({ x, y, w, h });
 const it = (id, name, extra = {}) => ({ id, tier: TIER.rest, dist: 10, name, pill: null, named: true, pilled: true, ...extra });
@@ -219,4 +219,57 @@ test('a place mark gives way to a name, a pill and a label\'s parts, and takes n
   assert.ok(!k.names.has('mark:a') && !k.z.has('mark:a'), 'a mark is no name');
   assert.ok(TIER.mark > TIER.dead, 'below the dead too');
   assert.deepEqual(keepNames([goblin]).names, k.names, 'the marks change nothing of the names');
+});
+
+// ---------- #2446: the number alone, where the whole name has no room ----------
+const numbered = (id, x, n, extra = {}) => ({ ...it(id, at(x), extra), short: shortRect(at(x), n) });
+
+test('#2446: the short form is the number at the end of the name, and there is none without one', () => {
+  assert.equal(numberOf('Goblin Warrior 2'), '2');
+  assert.equal(numberOf('Skeleton 12'), '12');
+  for (const n of ['Brenna', 'Wolf2', 'Heap 3 of the long names', 'Hooded stranger', '', null, undefined, '7']) assert.equal(numberOf(n), null, String(n));
+  assert.equal(shortRect(at(0), null), null);
+  assert.equal(shortRect(null, '2'), null);
+  const r = shortRect(at(100, 20, 60, 14), '2');
+  assert.deepEqual([r.y, r.h, r.x + r.w / 2], [20, 14, 130], 'on the name\'s own line, in its middle');
+  assert.ok(r.w < 20 && shortRect(at(0), '12').w > r.w && shortRect(at(0, 0, 8, 14), '2').w === 8, 'no wider than the name');
+});
+
+test('#2446: two goblins side by side: one keeps its name, the other shows its number', () => {
+  const r = keepNames([numbered('g1', 0, '1', { dist: 8 }), numbered('g2', 45, '2', { dist: 9 })]);
+  assert.deepEqual([[...r.names], [...r.shorts]], [['g1'], ['g2']]);
+  assert.ok(r.z.get('g1') > r.z.get('g2'), 'the whole name is over the number');
+});
+
+test('#2446: a number that has no room either, and a name with none, are left as before', () => {
+  const r = keepNames([numbered('g1', 0, '1', { dist: 8 }), numbered('g2', 10, '2', { dist: 9 }), it('jed', at(12), { dist: 10 })]);
+  assert.deepEqual([[...r.names], [...r.shorts]], [['g1'], []]);
+  assert.ok(!r.z.has('g2'));
+});
+
+test('#2446: a number never takes a whole name\'s place, and numbers do not lie over each other', () => {
+  // `far` comes last and has room for its whole name: the number of `mid`, which comes before it, does not take that.
+  const r = keepNames([numbered('near', 0, '1', { dist: 1 }), numbered('mid', 45, '2', { dist: 2 }), it('far', at(82), { dist: 3 })]);
+  assert.deepEqual([[...r.names].sort(), [...r.shorts]], [['far', 'near'], []]);
+  const heap = keepNames([numbered('a', 0, '1', { dist: 1 }), numbered('b', 45, '2', { dist: 2 }), numbered('c', 46, '3', { dist: 3 })]);
+  assert.deepEqual([...heap.shorts], ['b']);
+});
+
+test('#2446: a number gives way to another\'s words and bar, and comes back only with the margin', () => {
+  const words = { x: 60, y: 0, w: 30, h: 14 }, g1 = numbered('g1', 0, '1', { dist: 1 });
+  assert.equal(keepNames([g1, numbered('g2', 45, '2'), it('x', at(400), { parts: [words] })]).shorts.has('g2'), false);
+  const short = shortRect(at(45), '2'), next = short.x + short.w;
+  const with_ = (gap, shorted) => keepNames([g1, numbered('g2', 45, '2', { shorted }), it('x', at(400), { parts: [at(next + gap, 0, 10, 14)] })]).shorts.has('g2');
+  assert.deepEqual([with_(MARGIN - 1, false), with_(MARGIN, false), with_(1, true)], [false, true, true]);
+});
+
+test('#2446: a label showing its number keeps it against one only a little nearer', () => {
+  const two = (da, db) => [...keepNames([it('top', at(0), { tier: TIER.turn }), numbered('a', 45, '1', { dist: da, named: false, shorted: true }), numbered('b', 46, '2', { dist: db, named: false })]).shorts];
+  assert.deepEqual(two(10, 9), ['a']);
+  assert.deepEqual(two(10, 5), ['b']);
+});
+
+test('#2446: a creature\'s own number does not take its own level pill', () => {
+  const pill = at(68, 16, 40, 14);       // right under g2's number, clear of g1's name
+  assert.equal(keepNames([it('g1', at(0), { dist: 1 }), numbered('g2', 45, '2', { pill, pilled: false })]).pills.has('g2'), true);
 });

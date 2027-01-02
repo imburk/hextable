@@ -185,6 +185,9 @@ export function fit(dim, size, gridKind = 'hex') {
 // it, no lower than TAG_MIN, and a lying one's is never raised. Under a rider the tag is at the foot; `lift` (a vehicle's deck, a saddle) holds either way.
 const TAG_GAP = 0.25, TAG_MIN = 0.6;
 export const modelTop = (dim, scale, height = 0) => height * UNIT + dim.h * scale;       // `height`: feet the pack floats it
+// #2446: a shape made in code (figures.js) that is Large or more is often lower than a pawn of its size (a horse), and a tag at the pawn's height lay over whoever stood behind it. Its tag goes by its
+// own top (`fig.pick.h`), never higher than the pawn's. Null: the pawn's height.
+export const shapeTop = (fig, k = 1) => (fig?.pick && k > 1 ? Math.min(fig.pick.h, 1.95 * k - TAG_GAP) : null);
 export function tagRise({ carry = false, lift = 0, tilt = 0, k = 1, top = null }) {
   if (carry) return lift;
   const down = Math.min(1, tilt / 0.9), up = top === null ? 1.95 * k : Math.max(TAG_MIN, top + TAG_GAP);

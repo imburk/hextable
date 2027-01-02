@@ -689,6 +689,11 @@ export function makeFigure(spec, e, th, G = HEX) {
   b.lathe(0, 0, th.pawn.profile[2][1], [[th.pawn.profile[2][0], 0], [0, 0.005]], th.pawn.sides, th.pawn.sides === 4 ? Math.PI / 4 : 0, () => side.map((v, i) => (i < 3 ? v * 0.6 : v)));       // the pawn's trunk covers this: a shape does not
   const from = b.d.length;
   plans[spec.plan](new Clay(b), spec);
+  // #2446: a horse's neck and head reach further forward than its hindquarters back, so its nose lay in the next space. It stands on the middle of its length instead: nothing is made smaller.
+  if (spec.plan === 'beast' && spec.kind === 'horse') {
+    let lo = Infinity, hi = -Infinity; for (let i = from; i < b.d.length; i += 10) { lo = Math.min(lo, b.d[i + 2]); hi = Math.max(hi, b.d[i + 2]); }
+    for (let i = from; i < b.d.length; i += 10) b.d[i + 2] -= (lo + hi) / 2;
+  }
   // A sword's tip or a wing's that would pass the footprint draws the whole shape in a little, about the top of the disc.
   let r = 0, h = 0; for (let i = from; i < b.d.length; i += 10) { r = Math.max(r, Math.abs(b.d[i]), Math.abs(b.d[i + 2])); h = Math.max(h, b.d[i + 1]); }
   const fit = Math.min(1, REACH / r, (TOP - 0.13) / (h - 0.13));
