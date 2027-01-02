@@ -31,3 +31,10 @@ test('an unknown verb still gets a line, with its state when it has one', () => 
   assert.equal(objectLogWords({ ...base, verb: 'shimmered', actor: 'a' }, n, dist), '<a>: the crate is now whole.');
   assert.equal(objectLogWords({ type: 'object', object: 'o', name: 'Crate', verb: 'x' }, n, dist), 'The crate is changed.');
 });
+
+// #2449: one thing whose own name ends in a plural word is still one thing; a group is not.
+test('the verb follows the head of the name, not its last word', () => {
+  const words = (name) => objectLogWords({ ...base, name, state: 'down', stateName: 'down' }, n, dist);
+  for (const one of ['Lever 1: Book of Stars', 'Song for Two Rivers', 'Chest of winter cloaks', 'Gate, Reeds to Herons', 'Map on Three Skins']) assert.match(words(one), / is now down\.$/i, one);
+  for (const many of ['great hall doors', 'Old crates', 'Bars of the cage', 'Stairs to the loft']) assert.match(words(many), / are now down\.$/i, many);
+});

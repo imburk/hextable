@@ -93,7 +93,8 @@ const REWARD = new Set(['conclusionReady', 'conclusion', 'conclusionSkipped', 'l
 const leftForDM = (ev, text) => (ev?.standing === 'assist' ? dmSentences(ev.spell, text) || text : text);
 export const manualLine = (ev) => { const name = String(ev?.name ?? ''), text = leftForDM(ev, String(ev?.text ?? '')); return name && !text.startsWith(`${name}: `) ? `${name}: ${text}` : text; };
 // #2108: "the great hall doors are now open": a name whose last word is a plural takes a plural verb ("the dais", "the glass" do not).
-const manyOf = (name) => /[a-z]s$/i.test(name) && !/(ss|us|is)$/i.test(name);
+// #2449: the word that says so is the head of the name, before "of ...", "for ...", a comma: a "Book of Stars" is one book, and a "Chest of winter cloaks" one chest.
+const manyOf = (name) => ((head) => /[a-z]s$/i.test(head) && !/(ss|us|is)$/i.test(head))(name.split(/,| (?:of|on|for|from|in|with|to|at|by|under) /i)[0]);
 // #2108: a trap or a pit set off. An object's own name ("Gate pit 1") takes no article, nor does a plural.
 export function setOffWords(who, ev) {
   const name = String(ev.name ?? 'trap'), own = properName(ev.name), thing = own ? name : `${manyOf(name) ? '' : 'a '}${name.toLowerCase()}`;
