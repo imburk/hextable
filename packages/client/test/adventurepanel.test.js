@@ -981,3 +981,11 @@ test('the opening offer: the one read-aloud where the party starts, and gone whe
   assert.equal(P.openingOf(s, alias, copy), null, 'nothing is clearly first');
   assert.equal(P.openingOf(s, alias, mod), null, 'the module names a start scene, and it has been opened');
 });
+
+test('the scene the Begin card offers is not on the arrival card too; anything else found there stays', () => {
+  const card = (found) => ({ key: 'k', alias: 'm', found });
+  const door = { section: 'scenes', id: 'door' }, letter = { section: 'handouts', id: 'door' };
+  assert.deepEqual(P.notTwice([card([door])], new Set(['m/door'])), []);
+  assert.deepEqual(P.notTwice([card([door, letter])], new Set(['m/door'])), [card([letter])]);
+  assert.deepEqual(P.notTwice([card([door])], new Set()), [card([door])]);
+});

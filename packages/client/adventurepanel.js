@@ -558,6 +558,9 @@ export function openingOf(s, alias, mod, rec = s?.campaign?.modules?.[alias]) {
   return notes.length === 1 ? offer('notes', notes[0]) : null;
 }
 
+// The arrival cards without the scene the Begin card offers, so that it is not offered twice. `begins`: Set of 'alias/scene'.
+export const notTwice = (found, begins) => found.map((a) => ({ ...a, found: a.found.filter((f) => f.section !== 'scenes' || !begins.has(`${a.alias}/${f.id}`)) })).filter((a) => a.found.length);
+
 // ---------- the panel ----------
 // The editor and section state is kept per module: two modules may share an item id.
 export const stateKey = (alias, k) => `${alias}/${k}`;
@@ -1007,7 +1010,8 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     if (watch.based === null) watch.based = rows.length ? false : true;
     const loaded = mods.length === rows.length;
     if (!watch.based && !loaded) return drawAsk();
-    const here = [...entering(S, mods), ...arrivals(S, mods, solo())], step = askStep(watch.asked, here, { silent: !watch.based, fight: !!S.encounter });
+    const begins = new Set(quiet() ? [] : mods.map(({ alias, mod, rec: r }) => { const o = openingOf(S, alias, mod, r); return o?.section === 'scenes' ? `${alias}/${o.id}` : ''; }));       // #2449
+    const here = [...entering(S, mods), ...notTwice(arrivals(S, mods, solo()), begins)], step = askStep(watch.asked, here, { silent: !watch.based, fight: !!S.encounter });
     watch.asked = step.asked; watch.based = true;
     const keep = watch.asks.filter((a) => !S.encounter && here.some((x) => x.key === a.key)).map((a) => here.find((x) => x.key === a.key));       // a found line that is used goes from the card
     watch.asks = [...keep, ...step.show.filter((x) => !keep.some((a) => a.key === x.key))];
