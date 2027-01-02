@@ -81,7 +81,7 @@ function burnLine(c) {
   if (c?.kind !== 'manual') return '';
   const text = String(c.text ?? ''), lead = `${c.name}: `;
   const m = /^(.+) in the area have no burning state\. The DM says whether /.exec(text.startsWith(lead) ? text.slice(lead.length) : text);
-  const names = m ? m[1].split(', ') : [];
+  const names = m ? m[1].split(/, (?![^()]*\))/) : [];       // a comma inside a name's brackets is part of the name
   return names.length > 3 ? `You decide what catches fire: ${names.length} things in the area, among them ${names.slice(0, 3).join(', ')}. The game set none of them alight.` : '';
 }
 

@@ -98,6 +98,8 @@ test('a fire note that names many objects says what to decide and folds the list
   const l = leftLine(c, cardFacts(c, { entities: {} }));
   assert.equal(l.line, 'You decide what catches fire: 5 things in the area, among them Crate 1, Crate 2, Barrel. The game set none of them alight.');
   assert.equal(l.more, text);
+  const commas = { kind: 'manual', name: 'Fireball', text: 'Fireball: Crate, Crate, Statue (stone, west), Barrel in the area have no burning state. The DM says whether they are flammable and starts them burning.' };
+  assert.equal(leftLine(commas, cardFacts(commas, { entities: {} })).line, 'You decide what catches fire: 4 things in the area, among them Crate, Crate, Statue (stone, west). The game set none of them alight.');
   const few = { kind: 'manual', name: 'Fireball', text: 'Fireball: Crate, Barrel in the area have no burning state. The DM says whether they are flammable and starts them burning.' };
   assert.equal(leftLine(few, cardFacts(few, { entities: {} })).line, 'Fireball: Crate, Barrel in the area have no burning state.', 'a short list is left as it was');
 });
