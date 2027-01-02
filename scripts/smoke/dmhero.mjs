@@ -64,6 +64,11 @@ async function table(browser, url, label, dmOpts, plOpts) {
         if (!spots.length) throw new Error('no free hex near the hero');
         const before = await places(dm);
         await tapHex(dm, spots[0]);
+        // #2455: two spaces off, the first tap names whom it would move and shows the way; the same space again walks.
+        await wait(dm, () => /ft by the way drawn/.test(document.getElementById('toast').textContent));
+        await sleep(400);
+        if (moved(before, await places(dm)).length) throw new Error('the first tap of a long walk moved a hero');
+        await tapHex(dm, spots[0]);
         await wait(dm, (b) => window.hextable.state && JSON.stringify(Object.values(window.hextable.state.entities).filter((e) => e.kind === 'pc').map((e) => [e.id, e.pos.q, e.pos.r])) !== b, before);
         const who = moved(before, await places(dm));
         if (who.includes(hero) || who.length !== 1) throw new Error(`the first tap moved ${who.join(', ')}; the player's hero is ${hero}`);
