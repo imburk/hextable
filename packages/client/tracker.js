@@ -10,6 +10,7 @@ import { retimed } from './shared/durations.js';
 import { conditionName } from './shared/modifiers.js';
 import { barFor } from './three-build.js';
 import { MONSTERS } from './shared/content/index.js';
+import { autoPlays } from './shared/ai.js';
 import { rowDotHTML } from './linkdot.js';
 import { countsText } from './legendary.js';
 import { splitLine } from './portalaim.js';
@@ -172,6 +173,13 @@ export function turnMine(S, { plays = () => false, dm = false, auto = true, byAI
   if (!e) return false;
   if (!dm) return !!plays(e);
   return !!(e.side === 'party' ? plays(e) && !byAI(e) : !(auto && byAI(e)));
+}
+
+// #2447: whether a player's turn that is up plays itself (a steed let act on its own): the DM's screen plays and ends it, so the player is offered no End turn. Not for the DM (`turnMine` already
+// says), nor while the DM is away (`dmAway`): nothing plays it then.
+export function endsItself(S, { dm = false, dmAway = false } = {}) {
+  const enc = S?.encounter, o = enc && !enc.between ? enc.order?.[enc.turn] : null;
+  return !dm && !dmAway && !!o && !o.someone && autoPlays(S, o.id);
 }
 
 // #2268: the monster whose turn it is, when these events end with a walk of its own (no later turn begun): a phone's view then looks at it where it ends (app.js `onShow`), which the look at

@@ -55,7 +55,7 @@ import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAbove
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction, LAMP_FT } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords, walkedFoe, asideWatch, opensTurns } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, endsItself, leaderIds, leadChange, takesLeadWords, deathRollWords, walkedFoe, asideWatch, opensTurns } from './tracker.js';
 import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn, dmAwayWords } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
@@ -2086,7 +2086,7 @@ function noteSaid() {
 // (the old name for "not mine": the die is then the sheet of my own character). `byAI`: the engine's own answer for what the auto-play plays.
 const turnWho = () => ({ plays, dm: isDM(), auto: $('dm-auto').checked, byAI: (e) => autoPlays(S, e.id, { offline: offlineOf }) });
 const turnHomeNow = () => (S && T ? turnHome(S, turnWho()) : 'arc');
-const endsTurn = () => !!S && !!T && !T.readOnly && turnMine(S, turnWho());       // End turn beside the die: my creature's turn, at 0 Hit Points too (the ring is dark then)
+const endsTurn = () => !!S && !!T && !T.readOnly && turnMine(S, turnWho()) && !endsItself(S, { dm: isDM(), dmAway: T.dmAway });       // End turn beside the die: my creature's turn, at 0 Hit Points too (the ring is dark then)
 // The die on a turn I run: the creature up is selected and looked at, and its Character screen opens. An aim that selecting another creature lost is armed again as it was (`goToActive`), and the
 // sheet stays shut for it (an armed action folds the menu: the aim is on the map), and false is returned so the die falls through (`dieSheet`) rather than doing nothing. Returns whether the sheet opened.
 // `cancel`: the long-turn nudge's tap (a live button that must do something): the armed aim is put down and the sheet opens, with End turn outlined (style.css `body.turn-nudge #turn-end`).
@@ -3857,7 +3857,7 @@ function askUnused(id) {
   const say = endWords(shownName(S, e), foe); endAsked = { turn, at: Date.now(), say }; toast(say, true, 6000);
   return true;
 }
-const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return false; if (askUnused(id)) return false; return !!act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first
+const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return false; if (askUnused(id)) return false; if (skippedBy()) { if (!askedWords()) toast('What was playing is skipped. Tap again to end the turn.', true, 3200); return false; } return !!act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first
 // End turn, or for the DM on another player's turn Skip (#1809), which asks once more: End turn beside the die (`#turn-end`, menu.md Decision 3), Skip turn on that hero's row of Turns, and key N.
 // #2040: a phone's sheet covers the map, so once End turn is sent it folds away (the die brings it back); a wide screen's column stays.
 function endOrSkip(id) {
