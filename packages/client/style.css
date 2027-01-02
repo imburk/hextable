@@ -608,6 +608,11 @@ body.in-scene #chat-open, body.in-scene #qchat { display: none; }
 .mp .mp-list { margin: 6px 0 6px 18px; padding: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .mp .mp-list[hidden] { display: none; }
 /* #1845: a name that gives way to a nearer or more important one (labels.js) is drawn in no colour: its place and its words stay, so nothing moves and a screen reader still has it; the bar and the marks stay. A place pill that gives way is clear the same way, and so is "Following" (#1851: when it would lie over a name that is kept or a bar or mark of another creature). The height tag is a button and stays. */
+/* #2450: a hero's own colour under its name (the base under its figure and its row of the turn list have it too); "▼ You" over a player's own hero; the first letter on the turn list. */
+.label.hero > span, .label.hero.short > span::before { text-decoration: underline; text-decoration-color: var(--hero); text-decoration-thickness: 3px; text-underline-offset: 2px; text-decoration-skip-ink: none; }
+.label .marks b.you { background: #fff; border: 2px solid var(--hero, #000); font-size: 12px; }
+.tr-hero { flex: none; width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; border: 4px solid var(--hero); background: #fff; color: #000; display: grid; place-items: center; font: 700 11px/1 var(--body); }
+.label.hero.nameless > span { text-decoration: none; }
 .label.nameless > span { color: transparent; text-shadow: none; } .label.pillless .lvl, .label.followless .marks b.following { opacity: 0; }
 /* #2446: a numbered name with no room shows its number on the name's line (labels.js). The whole name stays in the page; the second `content` keeps the number from being read twice, where a browser knows that form. */
 .label.short > span { position: relative; } .label.short > span::before { content: attr(data-num); content: attr(data-num) / ''; position: absolute; left: 0; right: 0; top: 0; text-align: center; color: #fff; text-shadow: 0 1px 2px #000, 0 0 4px #000; }

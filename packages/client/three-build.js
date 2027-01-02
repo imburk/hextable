@@ -364,8 +364,8 @@ export function spot(map, e, pos) {
 }
 
 // The pawn of a creature: one lathe profile per theme, coloured by side and character.
-export function makePawn(e, th, G = HEX) {
-  const b = new Builder(G), p = th.pawn, base = [...(th.sides[e.side] || th.sides.foe), 1];
+export function makePawn(e, th, G = HEX, hue) {       // `hue` (#2450): a hero's own colour, for its base in place of the side's
+  const b = new Builder(G), p = th.pawn, base = [...(hue ? hexToRgb(hue) : th.sides[e.side] || th.sides.foe), 1];
   let body = e.look?.color ? [...hexToRgb(e.look.color), 1] : [...th.foeBody, 1];
   if (e.dead) body = [0.4, 0.4, 0.4, 1];
   const k = girth(e, G);

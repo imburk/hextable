@@ -50,6 +50,7 @@ name: Smoke
 # actionpanel (15 to 19 minutes) has a job of its own; g13 is split (g22 is new); g23 is new (stonewall, levelup); shop and markets
 # share one job (travel has its own since 26 Dec: the three were cut off at 19 minutes on a slow runner with every step green, run 51931209258); nametap is two registry entries in one job, so that a retry re-runs only the half that failed.
 # g18 (26 Dec, run 51961745667): cut off at 23 minutes while a failed pass ran again; timeout 32.
+# travel (1 and 2 Jan, runs 53056823754 and 53256004116): cut off at 26 minutes on a slow runner with every step green; timeout 34.
 # g22 (29 Dec, runs 52520193107 and 52531249076): green runs take 12 to 22 minutes (joinchar has the send-off), and both were cut off at 23 minutes while a failed pass ran again; timeout 34.
 # outsidedice 4.1 (#2239, estimated: one hosted table of ten steps, one of which sits out a 30 s wait, and two solo runs; 3 min 45 s locally with the build and without that step on a loaded two-core machine, 27 Dec 2026; not yet measured in CI; added to the travel job, which had the room: 8.0 + 4.1 = 12.1)
 # setaside 1.0 (#2272, estimated: one hosted table, under a minute and a half locally with the build; added to the shop job)
@@ -204,7 +205,7 @@ jobs:
           - {group: nametap, minutes: 12.5, timeout: 27, passes: 'nametap nametap-large'}
           - {group: menu, minutes: 11.0, timeout: 22, passes: 'menu'}
           - {group: shop, minutes: 12, timeout: 34, passes: 'shop markets log setaside popout'}
-          - {group: travel, minutes: 12.1, timeout: 26, passes: 'travel outsidedice'}
+          - {group: travel, minutes: 12.1, timeout: 34, passes: 'travel outsidedice'}
           - {group: g20, minutes: 11.5, timeout: 23, passes: 'destaim symbol controls waterdepth overgrowth strikefirst newversion interface seating'}
     env:
       # The runner image has Google Chrome and the libraries it needs; the browser is not downloaded and nothing is installed with apt.

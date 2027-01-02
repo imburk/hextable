@@ -683,8 +683,8 @@ export const drawn = (spec) => !!spec && Object.hasOwn(plans, spec.plan);
 export const figureKey = (spec, e, G = HEX) => `${Object.values(spec).join('/')}|${Object.keys(spec).join('')}|${e.side}|${e.size}|${G.kind}|${e.dead ? 1 : 0}`;
 
 // The figure of a creature: the theme's disc in its side's colour, and its shape on it. A dead one is grey, as a dead pawn is.
-export function makeFigure(spec, e, th, G = HEX) {
-  const b = new Builder(G), g = girth(e, G), side = [...(th.sides[e.side] || th.sides.foe), 1];
+export function makeFigure(spec, e, th, G = HEX, hue) {       // `hue` (#2450): a hero's own colour, for its disc alone; the shape on it is as it was
+  const b = new Builder(G), g = girth(e, G), side = [...(hue ? [1, 3, 5].map((i) => parseInt(hue.slice(i, i + 2), 16) / 255) : th.sides[e.side] || th.sides.foe), 1];
   b.lathe(0, 0, 0, th.pawn.profile.slice(0, 3), th.pawn.sides, th.pawn.sides === 4 ? Math.PI / 4 : 0, () => side);
   b.lathe(0, 0, th.pawn.profile[2][1], [[th.pawn.profile[2][0], 0], [0, 0.005]], th.pawn.sides, th.pawn.sides === 4 ? Math.PI / 4 : 0, () => side.map((v, i) => (i < 3 ? v * 0.6 : v)));       // the pawn's trunk covers this: a shape does not
   const from = b.d.length;
