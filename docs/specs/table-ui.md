@@ -2476,7 +2476,7 @@ A DM whose only screen is a phone. Client and table server; nothing of the rules
 - **"Companion of..."** stands with the selected creature in the DM's tools too; it sends the same `bond`.
 - **No "Mount..." row** where nothing of the creature's side is a size larger.
 
-## Build notes: the second Cliff Keep pass (#2453)
+## Build notes: five things from a second play test (#2453)
 
 Client only.
 
