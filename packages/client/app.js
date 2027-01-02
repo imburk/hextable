@@ -16,7 +16,7 @@ import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeed
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView, outOfView, nextTake, fightLookIds, bodyBox } from './nexttarget.js';       // #1765, #1823; #2084; #2249
-import { floatDelay, ownHeroes } from './labels.js';       // #2084: numbers over one creature spaced out
+import { floatDelay, savedFloat, ownHeroes } from './labels.js';       // #2084: numbers over one creature spaced out
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, dieHelp, TURN_HELP, foldAnswered, provokeWords, saveHow, foeHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, spentCoinWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords, dmTurnWords, dmStrikeWords, ringQuiet, restSaid } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137, #2249
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
@@ -1476,10 +1476,10 @@ function beat(ev, ctx) {
   if (tide) toast(tide.toast, true, TIDE_MS);       // #1887: a tide moved at the start of a round, in a short line (the log has the longer one); #1900: as long as the game's other important words (a refusal's 4500 ms), not three seconds: a player who looked away learns of it from the log as well
   darkSay(ev);       // #2137
   if (ev.type === 'object') workedSay(ev, line);
-  const f = floatOf(ev);
-  if (f) {
+  const f = floatOf(ev), words = f && savedFloat(ctx.update.events, ev, f[1]);       // #2457: a save and its damage are one number
+  if (words) {
     if (floatRun.id !== ctx.update.id) floatRun = { id: ctx.update.id, n: 0 };
-    R.floater(f[0], f[1], f[2], floatDelay(floatFree, f[0], performance.now() / 1000, ctx.instant ? floatRun.n++ * 0.28 : ctx.land ?? 0), ctx.land ?? 0);       // #2084: two numbers over one creature do not overlap; #2245: "Miss" and "Critical!" wait for the blow
+    R.floater(f[0], words, f[2], floatDelay(floatFree, f[0], performance.now() / 1000, ctx.instant ? floatRun.n++ * 0.28 : ctx.land ?? 0), ctx.land ?? 0);       // #2084: two numbers over one creature do not overlap; #2245: "Miss" and "Critical!" wait for the blow
   }
   if (ev.type === 'encounterStart' && isDM()) turnsByItself(ev);       // #2345: before the look at the fight below, so that it takes the drawer into account
   // A commanded creature's turn is its player's (A2): say so, and hand the card to them. `commandedTurn` is sent to that player alone.

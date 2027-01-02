@@ -1,0 +1,25 @@
+// #2457: what cluttered the DM's screen in a fight.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'fight-clutter-'));
+cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
+cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
+after(() => rmSync(tmp, { recursive: true, force: true }));
+const imp = (f) => import(pathToFileURL(join(tmp, f)));
+const { savedFloat } = await imp('labels.js');
+
+test('a save that is still hurt floats one number, "Saved −11", not two drawn on each other', () => {
+  const save = (id, success) => ({ type: 'save', id, success }), dmg = (target, amount) => ({ type: 'damage', target, amount });
+  const cast = { type: 'cast', actor: 'w' };
+  const evs = [cast, save('a', true), dmg('a', 11), save('b', false), dmg('b', 22), save('c', true), dmg('c', 4), dmg('c', 5)];
+  const floated = (list) => list.map((e) => savedFloat(list, e, e.type === 'damage' ? `−${e.amount}` : e.type === 'save' && e.success ? 'Saved' : 'x'));
+  assert.deepEqual(floated(evs), ['x', null, 'Saved −11', 'x', '−22', null, 'Saved −4', '−5']);
+  assert.deepEqual(floated([save('a', true)]), ['Saved'], 'nothing hurt it: the word stays');
+  assert.deepEqual(floated([save('a', true), cast, dmg('a', 3)]), ['Saved', 'x', '−3'], 'another spell\'s damage is not this save\'s');
+  assert.match(readFileSync(join(here, '../app.js'), 'utf8'), /savedFloat\(ctx\.update\.events, ev, f\[1\]\)/);
+});

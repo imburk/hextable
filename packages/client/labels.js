@@ -164,6 +164,23 @@ export function floatDelay(free, id, now, base = 0, gap = FLOAT_GAP) {
   return at - now;
 }
 
+// #2457: a creature that saves and is hurt all the same: "Saved" and the number come on the same beat, and the time `floatDelay` leaves between them is only a few pixels of rise from the DM's
+// distance, so they were drawn on each other. They are one number, "Saved −11". `events` are the update's, `ev` one of them. Answers the text to float for it: `text` as it was, that joined
+// text for the damage the save answers, or null for a "Saved" the number says. Nothing between the two may start another matter (an attack, a cast, an action, a turn, the creature's next save).
+const NEW_MATTER = ['attack', 'cast', 'act', 'turn'];
+export function savedFloat(events, ev, text) {
+  const saved = ev.type === 'save' && ev.success;
+  if (!saved && !(ev.type === 'damage' && ev.amount)) return text;
+  const list = events ?? [], id = saved ? ev.id : ev.target, step = saved ? 1 : -1;
+  for (let i = list.indexOf(ev) + step; i >= 0 && i < list.length && list.indexOf(ev) >= 0; i += step) {
+    const x = list[i];
+    if (NEW_MATTER.includes(x.type)) break;
+    if (x.type === 'damage' && x.target === id && x.amount) { if (saved) return null; break; }       // an earlier number has the word already
+    if (x.type === 'save' && x.id === id) { if (!saved && x.success) return `Saved ${text}`; break; }
+  }
+  return text;
+}
+
 // #2098 (KT54 small thing 4): the damage number and the "Prone" badge of a faller were drawn on each other. Where a number (its foot at `y`, screen pixels) would be written over a label that carries a badge
 // (`top`: the label's upper edge, null for none), it stands just above the label instead, rising `FLOAT_RISE` pixels over its life (`k`, 0 to 1); never pushed higher than `FLOAT_MIN`, so it stays on the screen.
 export const FLOAT_RISE = 28, FLOAT_MIN = 32;
