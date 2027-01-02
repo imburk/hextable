@@ -579,3 +579,48 @@ test("rewards with nothing in them are marked empty for players, until the DM ad
   s.conclusion.foes[0].seen = false;
   assert.equal(playerView(s).conclusion.empty, true);
 });
+
+// A fight over the foes still standing: those of `kill` die (by id), then the DM ends it unless that won it.
+function skirmish(s, kill = [], { hide = [] } = {}) {
+  ok(apply(s, { type: "startEncounter", center: s.entities.m1.dead ? s.entities.fighter.pos : s.entities.m1.pos, radius: 30 }, DM));
+  for (const id of hide) s.entities[id].hidden = true;        // set directly: the party knows nothing of it as it dies
+  for (const id of kill) if (s.encounter) ok(apply(s, { type: "harm", actor: id, amount: s.entities[id].hp }, DM));
+  if (s.encounter) ok(apply(s, { type: "endEncounter" }, DM));
+}
+const foeIds = (s) => Object.values(s.entities).filter((e) => e.side === "foe").map((e) => e.id);
+
+test("unsettled rewards outlast the next fight: kept when it gives nothing, carried on when it gives something (#2459)", () => {
+  const s = newGame(5);
+  const [x, y, ...rest] = foeIds(s);
+  skirmish(s, [x]);
+  const first = s.conclusion.fight, [a] = s.conclusion.party;
+  ok(apply(s, { type: "conclusion", edit: { bonus: [{ amount: 50, reason: "Freed the prisoner" }], per: { [a]: 7 }, loot: { add: [{ name: "Shortbow", to: a }] }, foes: { [y]: true } } }, DM));
+  const held = structuredClone(s.conclusion), seen = playerView(s).conclusion;
+
+  skirmish(s);
+  assert.deepEqual(s.conclusion, held, "nothing to give: as it was, the DM's edits with it");
+  assert.deepEqual(playerView(s).conclusion, seen);
+
+  skirmish(s, [y, rest[0]]);
+  const c = s.conclusion, xpOf = (id) => CONTENT.monsters[s.entities[id].tpl].xp;
+  assert.ok(c.fight > first && !c.published);
+  assert.equal(new Set(c.foes.map((f) => f.id)).size, c.foes.length, "a foe is listed once");
+  assert.deepEqual(c.foes.filter((f) => f.counts).map((f) => f.id).sort(), [x, y, rest[0]].sort());
+  assert.equal(c.xp.base, xpOf(x) + xpOf(y) + xpOf(rest[0]), "the foe the DM had ticked is not counted twice");
+  assert.deepEqual([c.xp.bonus, c.loot], [held.xp.bonus, held.loot]);
+  const n = c.party.length;
+  assert.equal(c.xp.per[c.party[1]], Math.floor((c.xp.base + 50) / n));
+  assert.equal(c.xp.per[a], 7 + Math.floor(xpOf(rest[0]) / n), "a share set by hand takes the new fight's share on top");
+});
+
+test("a death the party knows nothing of is carried into waiting rewards without showing to players (#2459)", () => {
+  const after = (kill) => {
+    const s = newGame(5), [x, y] = foeIds(s);
+    skirmish(s, [x]);
+    skirmish(s, kill ? [y] : [], { hide: [y] });
+    return { s, y };
+  };
+  const { s, y } = after(true), without = after(false).s;
+  assert.ok(s.conclusion.foes.some((f) => f.id === y && f.counts && f.seen === false), "the unseen death is on the DM's card");
+  assert.deepEqual(playerView(s).conclusion, playerView(without).conclusion);
+});
