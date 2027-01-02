@@ -330,3 +330,9 @@ test('#2268: a walk in a monster\'s own turn is one to look after; a party walk,
   const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
   assert.match(app, /innerWidth <= NARROW_PX && \(!isDM\(\) \|\| followTurn\(\)\) && walkedFoe\(shown, events\)\) bringIn\(walkedFoe\(shown, events\)\)/);
 });
+
+test('a hero\'s row wears its colour and its first letter; a foe\'s and a companion\'s row wear none (#2450)', () => {
+  const S = { entities: { fighter: { id: 'fighter', name: 'brenna', side: 'party', kind: 'pc', cond: {} }, g: { id: 'g', name: 'Goblin', side: 'foe', kind: 'monster', cond: {} }, w: { id: 'w', name: 'Wolf', side: 'party', kind: 'npc', cond: {} } } };
+  assert.match(rowHTML(S, { e: S.entities.fighter }, {}), /<span class="tr-hero" style="--hero:#[0-9a-f]{6}" aria-hidden="true">B<\/span>/);
+  for (const id of ['g', 'w']) assert.doesNotMatch(rowHTML(S, { e: S.entities[id] }, {}), /tr-hero/, id);
+});

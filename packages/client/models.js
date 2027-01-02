@@ -198,8 +198,9 @@ export function tagRise({ carry = false, lift = 0, tilt = 0, k = 1, top = null }
 export const urlOf = (pack, file, page = globalThis.location?.href ?? 'http://localhost/') => new URL(`${pack.base}${file}`, page).href;
 
 // The token a model stands on: the pawn's foot disc (the side's colour), so friend and foe read as they do for a pawn.
-export function makeBase(e, th, G) {
-  const b = new Builder(G), k = girth(e, G), col = [...(th.sides[e.side] || th.sides.foe), 1];
+const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+export function makeBase(e, th, G, hue) {       // `hue` (#2450): a hero's own colour
+  const b = new Builder(G), k = girth(e, G), col = [...(hue ? rgbOf(hue) : th.sides[e.side] || th.sides.foe), 1];
   b.lathe(0, 0, 0, th.pawn.profile.slice(0, 3).map(([r, y]) => [r * k, y * k]), th.pawn.sides, th.pawn.sides === 4 ? Math.PI / 4 : 0, () => col);
   return b;
 }

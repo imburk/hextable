@@ -10,7 +10,7 @@ import * as THREE from './vendor/three/three.module.js';
 import { HEX, gridOf, col as cellCol } from './shared/grid.js';
 import { STEP_FREE, deckCells, footprint, ground, surfaces, under, waterAt } from './shared/space.js';
 import { breathView } from './breath.js';
-import { keepNames, numberOf, shortRect, shiftIn, tierOf, labelMarks, leaderIds, leadWords, floatY, TIER, onSpot } from './labels.js';
+import { keepNames, numberOf, shortNames, heroColours, isHero, shortRect, shiftIn, tierOf, labelMarks, leaderIds, leadWords, floatY, TIER, onSpot } from './labels.js';
 import { symbol, MARK_SYMBOLS } from './symbols.js';       // #2022: the marks of a module's places       // #1945: labelMarks, leaderIds: the lead mark
 import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { twoFingers, wellInside, clearOfButtons, AHEAD_FT } from './fromabove.js';       // #2179: two fingers on the map tilt, or pinch and turn
@@ -30,6 +30,19 @@ import { ObjectModels, objectBudget } from './objectmodels.js';       // #2213, 
 import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, wellsOf, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeShot, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, OPEN, OPEN_GLSL, openedAt, openSteps, hiddenCount, meetsKept, outsideStone, jitter, roofedOver, laidIn, lieOf, downed, liesInSpace, pointsOf } from './three-build.js';
 
 const MARKS = { dying: '✚ Dying', prone: '▼ Prone', dodging: '◆ Dodging', following: '↪ Following', leading: '★ Leading' };
+// #2450: the "You" chip over a player's own hero, first of the label's marks (it is one of the words a label never takes away, so other names give way to it).
+function youMark(a) {
+  const marks = a.el.lastChild, had = marks.querySelector('b.you');
+  if (a.you && !had) marks.prepend(Object.assign(document.createElement('b'), { className: 'you', textContent: '▼ You' }));
+  else if (!a.you && had) had.remove();
+}
+// #2450: how wide a word is in a name's own letters, in the label's own pixels. Asked when a label is measured, not every frame.
+let pen = null;
+function wordWidth(nm, word) {
+  pen ??= document.createElement('canvas').getContext('2d');
+  pen.font = getComputedStyle(nm).font;
+  return pen.measureText(word).width;
+}
 const TABLE = 'table:';       // a model of the DM's own pack for this table is named so (the theme's are plain ids)
 const FLASH = 0.45, SHAKE = 0.5, RETRY_MS = 8000, HOLD_MAX = 4, SLAB = 0.35;
 const PLACE_LIT = 2, PLACE_COLOUR = [1, 0.82, 0.25];       // #2055: how long Show on the map lights its place (s), and in what colour
@@ -515,7 +528,7 @@ export class ThreeRenderer {
       a.blob.free(); a.xray.free(); a.dying?.piece.free(); this.#landAll(a); a.pup?.dispose();
       this.actors.delete(id);
     }
-    const leaders = leaderIds(state);       // #1945: who leads the party, once for all the labels
+    const leaders = leaderIds(state), words = shortNames(state), hues = heroColours(state);       // #1945: who leads the party, once for all the labels; #2450: the heroes' short names and colours
     let climbed = false;                    // #2247: the creature looked at is on another level than it was drawn on
     for (const e of Object.values(state.entities)) {
       let a = this.actors.get(e.id);
@@ -546,19 +559,21 @@ export class ThreeRenderer {
       if (a.pup && snap) { const want = this.#base(a, e, a.pup); if (want !== a.pup.base) a.pup.setBase(want, true); }       // at pace instant (and on a new map) a fall or a getting up is not played, as a pawn's tilt is not
       this.#hands(a, e);
       a.size = e.size; a.prone = !!e.cond.prone && e.hp > 0 && !e.dead;
-      const fig = a.pup ? null : this.#figure(e), key = `${e.dead}|${e.side}|${e.size}|${this.G.kind}|${a.pup ? 1 : 0}|${fig?.key ?? ''}`; a.k = girth(e, this.G); a.fig = fig;
+      const hue = hues.get(e.id), fig = a.pup ? null : this.#figure(e, hue), key = `${e.dead}|${e.side}|${e.size}|${this.G.kind}|${a.pup ? 1 : 0}|${fig?.key ?? ''}|${hue ?? ''}`; a.k = girth(e, this.G); a.fig = fig;
       if (key !== a.key) {
         const dies = !calm && a.key !== '' && e.dead && a.wasDead === false;
-        if (dies) { const gp = new Piece(this, { order: 5, cast: true, lights: true }); if (fig) gp.share(this.#figure({ ...e, dead: false }).piece); else gp.set(makePawn({ ...e, dead: false }, this.theme, this.G)); a.dying?.piece.free(); a.dying = { piece: gp, t0: now, dur: SECS.fall }; }
+        if (dies) { const gp = new Piece(this, { order: 5, cast: true, lights: true }); if (fig) gp.share(this.#figure({ ...e, dead: false }, hue).piece); else gp.set(makePawn({ ...e, dead: false }, this.theme, this.G, hue)); a.dying?.piece.free(); a.dying = { piece: gp, t0: now, dur: SECS.fall }; }
         a.key = key;
-        if (fig) { a.piece.share(fig.piece); a.xray.share(fig.piece); a.pts = fig.pts; } else { const pawn = makePawn(e, this.theme, this.G); a.piece.set(a.pup ? makeBase(e, this.theme, this.G) : pawn); a.xray.set(pawn); a.pts = pointsOf(pawn.d); }
+        if (fig) { a.piece.share(fig.piece); a.xray.share(fig.piece); a.pts = fig.pts; } else { const pawn = makePawn(e, this.theme, this.G, hue); a.piece.set(a.pup ? makeBase(e, this.theme, this.G, hue) : pawn); a.xray.set(pawn); a.pts = pointsOf(pawn.d); }
       }
       a.wasDead = !!e.dead;
       a.el.dataset.side = e.side; a.el.classList.toggle('dead', e.dead); a.el.classList.toggle('down', !e.dead && e.hp <= 0 && !(state.barRule?.foeHealth === 'hidden' && !state.barRule.dm && e.side !== 'party')); a.el.classList.toggle('unseen', !!e.hidden); a.el.classList.toggle('melded', !!e.melded);      // the "(down)" word is health: not for a player under Hidden
       const sf = ground(state.map, e.pos) ? null : under(state.map, e.pos);
       const shown = (e.form?.name ? `${e.name} (${e.form.name})` : e.name) + (e.melded ? ' (in the stone)' : '');             // a druid in Wild Shape: 'Wren (Brown Bear)'
       a.el.firstChild.textContent = shown;
-      { const n = numberOf(e.name); if (n) a.el.firstChild.dataset.num = n; else delete a.el.firstChild.dataset.num; a.num = n; }       // #2446: drawn alone where the whole name has no room (labels.js, style.css)
+      // #2446, #2450: drawn alone where the whole name has no room: a hero's first word, another creature's number (labels.js, style.css)
+      { const word = isHero(e) ? words.get(e.id) : null, n = word && word !== shown ? word : isHero(e) ? null : numberOf(e.name); if (n) a.el.firstChild.dataset.num = n; else delete a.el.firstChild.dataset.num; if (n !== a.num) a.box = null; a.num = n; a.word = !!n && n === word; }
+      a.el.classList.toggle('hero', !!hue); if (hue) a.el.style.setProperty('--hero', hue); else a.el.style.removeProperty('--hero');
       { const tag = a.el.querySelector('.alt'), up = sf && !e.dead ? e.pos.z - sf.z : 0, water = e.dead ? null : waterAt(state.map, e.pos), deep = water ? water.z - (e.pos.z ?? 0) : 0;       // #2179: under water, how far under
         tag.hidden = !(up > 0 || deep > 0);
         if (deep > 0) { tag.textContent = `${deep} ft under`; tag.setAttribute('aria-label', `${shown}: ${deep} ft under water. Choose a depth`); }
@@ -570,7 +585,7 @@ export class ThreeRenderer {
       const marks = labelMarks(state, e, leaders);
       const mk = marks.join();
       a.who = e.name;
-      if (mk !== a.marks) { a.marks = mk; a.el.lastChild.replaceChildren(...marks.map((m) => Object.assign(document.createElement('b'), { className: m, textContent: m === 'leading' ? leadWords(a.who, a.nameless) : MARKS[m] }))); }
+      if (mk !== a.marks) { a.marks = mk; a.el.lastChild.replaceChildren(...marks.map((m) => Object.assign(document.createElement('b'), { className: m, textContent: m === 'leading' ? leadWords(a.who, a.nameless) : MARKS[m] }))); youMark(a); }
       else if (marks.includes('leading')) { const lb = a.el.querySelector('.marks b.leading'), w = leadWords(a.who, a.nameless); if (lb.textContent !== w) lb.textContent = w; }       // #1962: a label that lost its name says whose lead mark it is
       { const sig = `${a.el.textContent}|${a.el.className}|${a.el.querySelector('.bar').hidden}${a.el.querySelector('.breath').hidden}`; if (sig !== a.sig) { a.sig = sig; a.box = null; } }       // #1845: the label's words or parts changed: it is measured again (labels.js), once, not every frame
       const tilt = e.dead ? 1.45 : e.hp <= 0 ? 1.2 : e.cond.prone ? 0.9 : 0;
@@ -648,7 +663,7 @@ export class ThreeRenderer {
   // ---------- shapes (#2111) ----------
   // The shape a creature with no model stands as: { key, spec, fall, piece } (the piece only holds the geometry, for the creatures that look alike to share), or null for a pawn: a character,
   // a stat block this page does not have, and any creature until the module is loaded. Read from the record the viewer holds and from nothing else (bodyplans.js `figureOf`).
-  #figure(e) {
+  #figure(e, hue) {
     if (typeof (e.form?.block ?? e.tpl) !== 'string') return null;
     if (!FG) {
       this.figLoad ??= import('./figures.js').then((m) => { FG = m; this.#modelsReady(); }).catch(() => { this.figLoad = null; });       // it could not be fetched: a pawn, asked for again at the next update
@@ -656,9 +671,9 @@ export class ThreeRenderer {
     }
     const spec = FG.figureOf(e, blockOf, { dm: this.state?.barRule?.dm === true && !this.playersLook });       // the app says whose screen this is; a DM who looks as the players do sees what they see
     if (!FG.drawn(spec)) return null;
-    const key = FG.figureKey(spec, e, this.G);
+    const key = FG.figureKey(spec, e, this.G) + (hue ? `|${hue}` : '');
     let f = this.figs.get(key);
-    if (!f) { const piece = new Piece(this), b = FG.makeFigure(spec, e, this.theme, this.G); piece.show(false); f = { key, spec, fall: FG.fallOf(spec), piece: piece.set(b), pick: b.pick, seat: b.seat, pts: pointsOf(b.d) }; this.figs.set(key, f); }       // #2116: `pick` its body to a tap, `seat` its saddle
+    if (!f) { const piece = new Piece(this), b = FG.makeFigure(spec, e, this.theme, this.G, hue); piece.show(false); f = { key, spec, fall: FG.fallOf(spec), piece: piece.set(b), pick: b.pick, seat: b.seat, pts: pointsOf(b.d) }; this.figs.set(key, f); }       // #2116: `pick` its body to a tap, `seat` its saddle
     return f;
   }
   // A long evening shows many creatures: past 48 shapes, those nobody stands as now are freed (not while something is still fading out as one).
@@ -2135,6 +2150,7 @@ export class ThreeRenderer {
       const buried = a.roofed && id !== this.hl.selected && a.lvl?.id !== here;       // #2210: under a floor of another level than the one in view: its label would show through
       a.at = p && !a.above && !buried ? p : null;
       a.el.style.display = a.at ? '' : 'none';
+      { const you = !!this.hl.own?.includes(id) && !a.wasDead; if (you !== !!a.you) { a.you = you; a.el.classList.toggle('mine', you); youMark(a); a.box = null; } }       // #2450: a player's own hero in a crowd
       { const on = id === this.hl.marked; if (on !== a.keymark) { a.keymark = on; a.el.classList.toggle('keymark', on); a.box = null; } }       // #1839: the creature the keys marked: a ring and a word on its label (style.css), not a colour alone
     }
     this.#cornerLevel(corner);
@@ -2151,11 +2167,11 @@ export class ThreeRenderer {
         const er = pageRect(el), rel = (x) => { const r = pageRect(x); return [r.left - er.left, r.top - er.top, r.width, r.height]; };
         // #1851: what else is drawn on the label and is never taken away (the bar, the breath bar, the height tag, the marks but "Following"), and "Following" itself, which gives way.
         const parts = [...el.querySelectorAll('.alt, .marks b:not(.following)')].map(rel), bars = [...el.querySelectorAll('.bar, .breath')].map(rel), fol = el.querySelector('.marks b.following');
-        a.box = { w: er.width, h: er.height, n: rel(nm), p: pl.hidden ? null : rel(pl), f: fol ? rel(fol) : null, parts, bars };
+        a.box = { w: er.width, h: er.height, sw: a.word ? wordWidth(nm, a.num) * (rel(nm)[2] / (nm.offsetWidth || rel(nm)[2] || 1)) : 0, n: rel(nm), p: pl.hidden ? null : rel(pl), f: fol ? rel(fol) : null, parts, bars };
       }
       const b = a.box, rm = this.room; a.dx = shiftIn(a.at.x, b.w, rm.lo, rm.hi, rm.cw);       // #1858: moved inward by what hangs over the edge, while its creature is on the screen
       const x0 = a.at.x + a.dx - b.w / 2, y0 = a.carry ? a.at.y + 6 : a.at.y - b.h, rect = (r) => (r && r[2] > 0 && r[3] > 0 ? { x: x0 + r[0], y: y0 + r[1], w: r[2], h: r[3] } : null);
-      items.push({ id, tier: tierOf(id, this.hl, a.wasDead), dist: Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]), name: rect(b.n), short: shortRect(rect(b.n), a.num), shorted: !!a.short, pill: rect(b.p), follow: rect(b.f), parts: b.parts.map(rect).filter(Boolean), bars: b.bars.map(rect).filter(Boolean), named: !a.nameless, pilled: !a.pillless, followed: !a.followless });
+      items.push({ id, tier: tierOf(id, this.hl, a.wasDead), dist: Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]), name: rect(b.n), short: shortRect(rect(b.n), a.num, b.sw), shorted: !!a.short, pill: rect(b.p), follow: rect(b.f), parts: b.parts.map(rect).filter(Boolean), bars: b.bars.map(rect).filter(Boolean), named: !a.nameless, pilled: !a.pillless, followed: !a.followless });
     }
     // #2022: the marks of a module's places, at their cell (not on a level lifted away, nor off the screen), judged with the names: a mark gives way to every one of them.
     const marks = this.markEls ?? [];

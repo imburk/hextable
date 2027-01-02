@@ -59,7 +59,7 @@ export function opensTurns({ event, dm = false, solo = false, width = 0, height 
 }
 
 export { leaderIds, labelMarks } from './labels.js';       // #1945: they live in labels.js (pure, no imports) so render-three.js can read them without the tracker
-import { leaderIds } from './labels.js';
+import { leaderIds, isHero, heroColours } from './labels.js';
 export const LEAD_TAG = 'Leads the party';
 
 // What an update changed about the lead, from who led before it (`was`, a Set of ids from `leaderIds`, kept by the caller: a solo table hands the page the one state object each
@@ -297,6 +297,8 @@ export function effectsOn(S, e, dm = false) {
   });
 }
 
+// #2450: a hero's own colour, as on the base under its figure, with the first letter of its name so that colour is never alone.
+const heroBadge = (S, e) => { const hue = isHero(e) && heroColours(S).get(e.id); return hue ? `<span class="tr-hero" style="--hero:${hue}" aria-hidden="true">${esc([...String(e.name ?? '').trim()][0]?.toUpperCase() ?? '')}</span>` : ''; };
 // One row. `opts`: { dm, mine(e), ticked: Set, ask } . The same function draws every viewer's row; what differs is what the state holds.
 // `ask`: the id of the Concentration effect whose End waits for its confirm (#1958). `edit`: { id, on, val } for the effect whose Time editor is open, in the row of the creature `on` (#1977). The End and Time controls are the DM's alone.
 export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new Set(), link = () => null, ask = null, edit = null, skipAsked = null, aside = null, lost = null } = {}) {       // `skipAsked`: the id of the creature whose Skip turn was tapped once and asks for the second tap (menu.md, Decision 3; #1809)
@@ -357,7 +359,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
   const hint = step && lost?.has(e.id) && !e.away ? `<span class="tr-lost" role="status">${esc(lostWords(nm))}</span>` : '';
   return `<li data-id="${esc(e.id)}" data-side="${esc(e.side)}" class="${now ? 'now' : ''} ${out ? 'out' : ''}${e.bond && !item.carried && !item.ridden ? ' tr-comp' : ''}${item.carried ? ' tr-carried' : ''}"${now ? ' aria-current="step"' : ''}>
       ${dm && typeof e.maxHp === 'number' ? `<input type="checkbox" class="tr-tick" aria-label="Select ${esc(nm)}" ${ticked.has(e.id) ? 'checked' : ''}>` : '<span class="tr-nobox"></span>'}
-      <span class="tr-init">${init !== undefined ? init : ''}</span>
+      <span class="tr-init">${init !== undefined ? init : ''}</span>${heroBadge(S, e)}
       <button type="button" class="tr-main" data-do="pick"><span class="tr-name">${now ? '<b class="tr-turn" aria-hidden="true">\u25B6</b>' : ''}${esc(nm)}${now ? '<span class="sr-only"> (current turn)</span>' : ''}${dm && link(e) ? `<span class="tr-link">${rowDotHTML(link(e).state, link(e).who ?? e.name, link(e).text)}</span>` : ''}</span>
         ${bar.show ? `<span class="tr-hp"><span class="bar${bar.notch ? ' notch' : ''}"><i style="width:${bar.frac * 100}%"></i></span><span>${esc(hp)}</span></span>` : ''}
         ${tags.length || conds.length || fx.length || heldW ? `<span class="tr-tags">${[...tags, ...conds, ...fx].map((t) => `<span${t === LEAD_TAG ? ' class="tr-lead"' : t === ownWords ? ' class="tr-own"' : ''}>${t === ownWords ? DIE_ICON : ''}${esc(t)}</span>`).join('')}${heldW ? `<span class="tr-held">${esc(heldW)}</span>` : ''}</span>` : ''}${dm && !e.dead && countsText(e) ? `<span class="tr-leg">${esc(countsText(e))}</span>` : ''}</button>${ctl || step ? `<span class="tr-ctl">${step}${ctl}</span>` : ''}${hint}${ways}${fxRow}</li>`;
