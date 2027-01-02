@@ -46,6 +46,26 @@ export function objectUses(S, e, id) {
   return usesFor(W, he).filter((u) => u.object === id).map((u) => ({ verb: u.verb, label: u.label, time: u.time, why: u.why || toolWhy(o, e, u.verb), here: now.has(u.verb), name: u.name }));
 }
 
+// ---------- the DM is told that a player worked an object (#2449) ----------
+// A player opens, pulls or sets an object and the DM may have to judge it (a puzzle's order), so the DM's screen says so in one short line: the log's own (`line`, app.js `describe`), which holds only what was sent.
+// Only where a player did it: `played` is whether a player other than this viewer runs the actor, and `own` whether this screen sent the use (the DM working it for that player's hero). A pile is the `gear`
+// events' news and a thing pushed or broken is a blow's, not a hand's. Returns the words, or null.
+const NOT_A_HAND = new Set(['drop', 'pickup', 'moved', 'damaged', 'disintegrated']);
+export function workedWords(ev, line, { dm = false, solo = false, played = false, own = false } = {}) {
+  if (!dm || solo || !played || own || ev?.type !== 'object' || !ev.actor || !ev.verb || NOT_A_HAND.has(ev.verb)) return null;
+  const text = Array.isArray(line) && typeof line[0] === 'string' ? line[0] : '';
+  return text || null;
+}
+// Which uses are this screen's own: the events do not say who sent them. `sent(action)` notes a use, `took(ev)` says whether the event heard now is that one's, and uses the note up.
+export function ownUses(now = Date.now) {
+  const at = new Map();
+  const k = (actor, object) => `${actor}|${object}`;
+  return {
+    sent(a) { if (a?.type === 'use' && a.object !== undefined) at.set(k(a.actor, a.object), now()); },
+    took(ev) { const key = k(ev?.actor, ev?.object), t = at.get(key); at.delete(key); return t !== undefined && now() - t < 15000; },
+  };
+}
+
 // ---------- a pile on the ground (#2410) ----------
 export const TIME_WORDS = { free: 'Free: the first thing you handle this turn.', action: 'Uses your action.' };
 // The piles in reach as rows, the one list the sheet's "On the ground here" (actionpanel.js) and the card at a pile both show: a button for each thing and, outside a fight, Take all; for the DM (`dm`) the piles

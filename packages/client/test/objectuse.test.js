@@ -236,3 +236,26 @@ test('#2402: a closed door written on the side of it nobody was sent still offer
   assert.deepEqual(objectsTapped(s, e, { hex: near, at: [100, 100], screen }).map((o) => o.id), ['d']);
   assert.deepEqual([standOf(s, s.map.objects[0]).q, standOf(s, s.map.objects[0]).r], [near.q, near.r], 'the card stands on the side that was sent');
 });
+
+test('#2449: a player working a lever is words for the DM\'s screen; the DM\'s own use, a hero nobody else runs, a pile and a player\'s screen are not', async () => {
+  const { workedWords, ownUses } = await imp('objectuse.js');
+  const { s, e } = world([['l', 'lever', 1, 'up', { name: 'Lever 2' }]]);
+  const { events } = apply(s, { type: 'use', actor: e.id, object: 'l', verb: objectUses(s, e, 'l')[0].verb }, { role: 'dm', userId: 'dm' });
+  const ev = events.find((x) => x.type === 'object'), line = [`${e.name}: Lever 2 is now down.`, ''];
+  const at = { dm: true, solo: false, played: true, own: false };
+  assert.equal(workedWords(ev, line, at), line[0]);
+  assert.equal(workedWords(ev, line, { ...at, own: true }), null);
+  assert.equal(workedWords(ev, line, { ...at, played: false }), null);
+  assert.equal(workedWords(ev, line, { ...at, dm: false }), null);
+  assert.equal(workedWords(ev, line, { ...at, solo: true }), null);
+  assert.equal(workedWords({ ...ev, verb: 'pickup' }, line, at), null);
+  assert.equal(workedWords({ ...ev, actor: undefined }, line, at), null, 'a linked object, and the DM\'s own tool, name nobody');
+  let t = 1000;
+  const own = ownUses(() => t);
+  own.sent({ type: 'use', actor: e.id, object: 'l' });
+  assert.equal(own.took(ev), true);
+  assert.equal(own.took(ev), false, 'the note is used up');
+  own.sent({ type: 'use', actor: e.id, object: 'l' });
+  t += 20000;
+  assert.equal(own.took(ev), false, 'a use the table refused does not swallow a player\'s later one');
+});

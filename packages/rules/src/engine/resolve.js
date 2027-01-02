@@ -8,7 +8,7 @@ import { CONTENT, SPELLS } from '../content/index.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
 import { begin, byOf, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, stepKind, turnSteps, walk as walkSteps } from '../effects.js';
-import { actBar, breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, holds, ON, ROUND, roundStarted, sourceDied, standBar, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
+import { actBar, breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, helperPlace, holds, ON, ROUND, roundStarted, sourceDied, standBar, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, sentTile, sentUnder, shown, STEP_MAX, submerged, surfaces, under, unseenCreature, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { knownAs, objectKnown, seenName, sightRule, unknown, withPartyView } from '../vision.js';
 import { silentAll } from '../terrain.js';
@@ -802,6 +802,10 @@ export function advanceTurn(s, ev, taken = null) {
     if (enc.turn >= enc.order.length) { enc.turn = 0; enc.round++; s.clock += ROUND; newRound(s); stepTides(s, ev); roundStarted(s, ev); }
     const e = s.entities[enc.order[enc.turn].id];
     if (e && !e.dead && e.riding) mountOwed(s, e);
+    // This creature's place has come: a Help it gave ends, turn or no turn. Not where a turn set aside part-way goes on (the same turn), nor where the place is only put off to the end (it comes round again there).
+    const goesOn = !!enc.moved?.[e?.id]?.turn && enc.moved[e.id].round === enc.round;
+    const putOff = !!e && up(e) && enc.moved?.[e.id]?.round !== enc.round && ['end', 'endKeep'].includes(auto < enc.order.length ? awayHow(s, e) : null) && presentAfter(s, enc.turn);
+    if (e && !goesOn && !putOff) helperPlace(s, ev, e.id);
     if (!e || e.dead) { idle++; continue; }
     // A controlled mount has no turn of its own while it is ridden: it moves and acts on its rider's (stage C6a). Its
     // place is passed by when it has had its turn's worth this round, or when the rider steering it is still to come.

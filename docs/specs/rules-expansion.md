@@ -4682,3 +4682,22 @@ Data for R12's `spell-materials: track`; no engine code reads it yet. Test: `pac
   symbol's: so a ready-made cleric's pays for Bless. Such a name also matches a component by its table name ("Holy Symbol (emblem)" is an Emblem). What is
   left of a stack after a cast stays bare. `Diamond` alone still pays for nothing.
 - This replaces points 8 and 9 (shops writing prices) of "the rule" above. How bought goods are written and sold: `docs/specs/shops.md`, build notes #2386.
+
+## Build notes: the Help action (#2445)
+
+`{ type: 'help', actor, target, skill? }` (engine/features.js). First aid, the third use of Help, stays `stabilize`.
+
+- **Assist an Attack Roll** (no `skill`): in a fight, the Action; an enemy within 5 feet, not behind a wall. **Assist an Ability Check** (`skill`, one the helper is
+  proficient in: its own, a stat block's bonus or one lent for a time): a living ally that is up, at any distance. In a fight it takes the Action; outside one it is free.
+- Each is a lasting effect (`fx.help`: `attack` or `check`) with one one-use Advantage modifier, as Guiding Bolt's. The part's `help: { side }` is the engine's read
+  of "one of your allies": an attack roll counts only when its maker is on that side and is not the helper (modifiers.js). No new content vocabulary. A passive score is not raised.
+- No sight is asked (the SRD names none): a creature the party knows of that the helper can't see is helped, or distracted within 5 feet. Where it stands is no secret.
+- It ends when used (hit or miss), and when the helper's next turn would start, also where its place passes without a turn (down, dead, held). A distraction ends with the fight. Out of a fight the check's Help lasts a round of the
+  world clock, and a helper holds one at a time (a new one replaces it): it costs nothing there, so one creature would otherwise help everybody with everything.
+- The DM ends it as any lasting effect (`endEffect`); so may the helper's controller.
+- Companions that cannot attack can Help. A controlled mount, a thing (Unseen Servant) and a creature with no command cannot: `control` refuses them, as for other actions.
+- Hidden information: a player's `help` at a creature the party does not know of is "No such creature". A Help **by** one (only the DM's doing) is not sent to players:
+  no event, no effect. Its Advantage still applies; its reason is "Help (unseen helper)" in the DM's log and is left off what players are sent. Its id is made from the
+  helper (`help:<id>`), not the shared counter.
+- A fight's page offers no greyed rows (R29), so "No enemy is within 5 feet." is read from the row, not drawn in a fight.
+

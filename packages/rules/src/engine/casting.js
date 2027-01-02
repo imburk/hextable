@@ -1213,6 +1213,8 @@ export const handlers = {
     const src = s.entities[fx.source], who = ownerOf(s, src), own = !!who && who === ctx.userId;
     // To a player, an effect of a creature they do not know of, on nobody they know of, is nothing.
     if (ctx.role !== 'dm' && !own && (!src || unknown(s, src)) && !fx.parts.some((p) => s.entities[p.target] && !unknown(s, s.entities[p.target]))) fail('No such effect.');
+    // A Help by a creature they do not know of is no effect to them (its id names the helper, so it could be guessed).
+    if (ctx.role !== 'dm' && fx.help && !own && (!src || unknown(s, src))) fail('No such effect.');
     // A glyph the party does not know of is no effect to them: the answer is the one for an id that names nothing.
     if (ctx.role !== 'dm' && fx.glyph && !glyphKnown(s, fx)) fail('No such effect.');
     // The pace of a journey (engine/journeys.js) is laid on its travellers and is no choice of theirs: the DM's to change, though each one's effect names the traveller itself as its source.

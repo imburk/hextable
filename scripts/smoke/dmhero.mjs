@@ -121,7 +121,7 @@ async function table(browser, url, label, dmOpts, plOpts) {
         await wait(dm, (sel) => /^Tap again to skip$/.test(document.querySelector(sel)?.textContent ?? ''), SKIP(hero));
         await sleep(300);
         if ((await state(dm, (S) => S.encounter.turn + '/' + S.encounter.round)) !== turn || sent.slice(n).some((a) => a.type === 'endTurn')) throw new Error('the first tap ended the turn');
-        await shot(dm, `dmhero-${tag}-asked`);
+        // No screenshot here: the question lapses after SKIP_ASK_MS (app.js), and a picture on a slow runner eats that time. Likely why this step timed out on 24 Dec and 2 Jan: about 9 s had gone by at the second tap.
         await press(dm, touch, SKIP(hero));
         await wait(dm, (t) => !window.hextable.state.encounter || window.hextable.state.encounter.turn + '/' + window.hextable.state.encounter.round !== t, turn);
         if (!sent.slice(n).some((a) => a.type === 'endTurn' && a.skip === true && a.actor === hero)) throw new Error(`no endTurn with skip was sent: ${JSON.stringify(sent.slice(n))}`);

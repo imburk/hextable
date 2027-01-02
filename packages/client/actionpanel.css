@@ -91,6 +91,7 @@ button.ap-fchip[aria-pressed="true"] { background: var(--accent); color: var(--a
 .ap-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--accent); border-radius: var(--radius); }
 .ap-pick span { font-size: 13px; color: var(--muted); }
 .ap-pick button { min-height: 44px; padding: 4px 12px; }
+.ap-grid > .ap-pick { grid-column: 1 / -1; }      /* Help with a check, asked under its tile */
 @media (min-width: 900px) { .ap-pick { grid-column: 1 / -1; } }
 
 /* The standing instructions that are not Reactions (#230): their own group under the Reactions. */

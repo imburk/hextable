@@ -66,7 +66,7 @@ const CREATURE_ACTS = new Set([
   "stepAway", "stepBack", "attune", "equip", "shield", "drop", "pickUp", "pass",
   "act", "attack", "dodge", "endTurn", "hitChoices", "hitWall", "reactions", "moveZone", "unmeld",
   "companionOrder", "command", "dismiss", "recall", "wield",
-  "check", "escape", "feature", "hide", "letGo", "search", "secondWind", "stabilize", "use", "legendary",
+  "check", "escape", "feature", "hide", "letGo", "search", "secondWind", "stabilize", "help", "use", "legendary",
   "respell",                                      // the character changes its own spells after a rest (#2126): the creature doing something, the safe side
   "dash", "disengage", "dismount", "follow", "forgoMove", "mount", "move", "stand", "buy", "chipIn", "sell", "take", "exchange",
 ]);

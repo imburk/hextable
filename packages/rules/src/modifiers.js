@@ -6,6 +6,7 @@
 // gets back the total and the reasons, which is what the log shows.
 // Design: docs/specs/rules-expansion.md, decision 3.
 import { CONTENT } from './content/index.js';
+import { SKILLS } from './content/schema.js';
 import { col, gridOf } from './grid.js';
 import { apart, footprint, FT, gap, ground } from './space.js';
 import { canSee, coverOf, seesArea } from './sight.js';
@@ -289,7 +290,7 @@ function* sources(s, e) {
   for (const fx of s?.effects ?? []) {
     // `against`: the modifier holds only against that creature (Hex, Hunter's Mark: the marked target).
     // `except`: it does not hold for rolls that creature makes (Sundering Blow: "another creature").
-    for (const p of fx.parts) if (p.modifier && !p.ended && (p.target === e.id || (p.allies === true && alliesIn(s, fx, e))) && !(Number.isInteger(p.inZone) && !inAuraOf(s, fx, e, p.inZone))) yield { name: fx.name, modifiers: [p.modifier], level: 1, key: fx.id, against: p.against, except: p.except, part: p, magic: !!fx.spell, source: fx.source };
+    for (const p of fx.parts) if (p.modifier && !p.ended && (p.target === e.id || (p.allies === true && alliesIn(s, fx, e))) && !(Number.isInteger(p.inZone) && !inAuraOf(s, fx, e, p.inZone))) yield { name: fx.name, modifiers: [p.modifier], level: 1, key: fx.id, against: p.against, except: p.except, part: p, magic: !!fx.spell, source: fx.source, help: p.help };
   }
   // A zone laid out from a space gives its caster a modifier while the caster is within `beside.feet` of that space (Conjure Animals: Advantage on Strength saves within 5 feet of the pack).
   for (const fx of s?.effects ?? []) {
@@ -396,6 +397,11 @@ export function armourWorn(e) {
 // `side` says which end of an attack `e` is on, for wording the reasons as the log always has
 // ("target prone"). Pass '' where there are no sides, such as a saving throw ("Restrained").
 // The hooks a plain number on `d20` is added at: the D20 Tests. A death save and a Concentration save ask for `save` as well.
+// The skills a creature is proficient in: its own, a stat block's listed bonuses, and one a lasting effect lends it for a while. What it can Help an ally's check with (the `help` action).
+export const proficientSkills = (s, e) => Object.keys(SKILLS).filter((k) => e.skills?.includes(k) || e.skillBonus?.[k] !== undefined
+  || modifiers(s, e, 'check', { target: e, skill: k, ability: SKILLS[k] }, '').lent.some((x) => x.skill === k));
+// The reason an attack roll's Advantage is given when the Help came from a creature the party does not know of: the DM reads it, and players are sent the roll without it (view-events.js).
+export const UNSEEN_HELP = 'Help (unseen helper)';
 // The type that answers another, for a `retort` with `opposite` (Fire Shield: a warm shield resists Cold and burns with Fire, a chill shield the other way).
 export const OPPOSITE = { cold: 'fire', fire: 'cold' };
 const D20_TESTS = ['attack.roll', 'check', 'save', 'initiative'];
@@ -425,6 +431,8 @@ export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
   for (const src of sources(s, e)) {
     if (src.against && sit.target?.id !== src.against) continue;
     if (src.except && sit.attacker?.id === src.except) continue;
+    // The Help action (engine/features.js `help`): a distraction holds for an attack roll by an ally of the helper, never the helper's own; no Help raises a passive score, which is no roll.
+    if (src.help && (sit.passive || (hook === 'attack.received' && !(sit.attacker && sit.attacker.id !== src.source && sit.attacker.side === src.help.side)))) continue;
     for (const m of src.modifiers) {
       if (m.on !== hook && !(m.on === 'd20' && !m.onFail && D20_TESTS.includes(hook) && !sit.passive)) continue;      // `d20`: a number added to every D20 Test (Raise Dead's penalty); a passive score is no roll
       if (!(m.when ?? []).every((tag) => judge(tag, { ...sit, self: e }, s) === true)) continue;      // not known to hold: not applied
@@ -452,7 +460,7 @@ export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
       if (hook === 'ac') out.from.push(src.name);                  // what changed an Armor Class, for the sheet to name
       // `{ speed: 1 }` on a `speed.fly`, `speed.climb` or `speed.swim` set: the creature's own walking Speed as it is now, before anything changes it (Spider Climb); a species' Fly Speed has it baked in already.
       const value = m.value && typeof m.value === 'object' ? (m.value.speed === 1 ? e.speed ?? 0 : m.value.perLevel * src.level) : m.value;
-      const reason = src.condition && side ? `${side} ${src.condition}` : src.name;
+      const reason = src.help?.quiet ? UNSEEN_HELP : src.condition && side ? `${side} ${src.condition}` : src.name;
       // `onFail`: dice added only after the roll failed (Bardic Inspiration, Peerless Skill); the
       // roll's maker decides (engine/rolls.js, rescue), so nothing is added or used up here.
       if (m.onFail || m.after) { out.rescue.push({ value, name: src.name, ...(src.part ? { part: src.part } : {}), ...(src.feat ? { feat: src.feat } : {}), ...(m.after ? { after: true } : {}), ...(m.cost ? { cost: m.cost } : {}) }); continue; }
@@ -466,7 +474,7 @@ export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
       else if (m.op === 'min') out.min = out.min === null ? value : Math.max(out.min, value);
       else if (m.op === 'max') out.max = out.max === null ? value : Math.min(out.max, value);
       else if (m.op === 'floor') { if (value > (out.floor ?? 0)) { out.floor = value; out.floorBy = src.name; } }
-      else if (m.op === 'advantage') out.advantage.push(reason);
+      else if (m.op === 'advantage') { if (!(src.help && out.advantage.includes(reason))) out.advantage.push(reason); }      // two Helps on one creature are said once (both are used)
       else if (m.op === 'disadvantage') out.disadvantage.push(reason);
       else if (m.op === 'autoFail') out.autoFail = true;
       else if (m.op === 'autoSucceed') out.autoSucceed = true;

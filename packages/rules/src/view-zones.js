@@ -29,7 +29,10 @@ function viewEffects(state) {
   for (const fx of state.effects ?? []) {
     // A glyph's effect (Glyph of Warding) is told only when the party knows of one of its objects: otherwise it would say a glyph is there (docs/specs/rules-expansion.md, C3, decision 13b).
     if (fx.parts.some((p) => p.glyph) && !glyphKnown(state, fx)) continue;
-    const src = classify(state, fx.source), zone = zones.get(fx.id), terrain = terrains.get(fx.id), lamps = hung.get(fx.id);
+    const src = classify(state, fx.source);
+    // A Help by a creature the party does not know of would tell of it, wherever it sits.
+    if (fx.help && src === 'hidden') continue;
+    const zone = zones.get(fx.id), terrain = terrains.get(fx.id), lamps = hung.get(fx.id);
     // An effect that is not theirs is sent only for its zone and its ground, if it has them in view (below): as a zone and nothing else.
     if (src !== 'open' && !fx.parts.some((p) => classify(state, p.target) === 'open')) {
       if (zone || terrain || lamps) out.push({ id: (zone ?? terrain ?? lamps).id, name: fx.name, spell: fx.spell, ...(src === 'hidden' ? { conc: false, lasts: null, until: null } : { source: fx.source, conc: fx.conc, lasts: fx.lasts, until: fx.until ? (({ turn, ...u }) => u)(fx.until) : null }), parts: [], ...(zone ? { zone: zone.zone } : {}), ...(terrain ? { terrain: terrain.terrain } : {}), ...(lamps ? { lamps: lamps.lamps } : {}) });
@@ -47,6 +50,7 @@ function viewEffects(state) {
         delete q.turn;
         // `sleep` is the key of the save that laid the part, kept for the engine's repeat of it (rules/src/engine/rolls.js `ending`; #1628): never sent, as a hidden creature's action must not tell that its save is against sleep magic.
         delete q.sleep;
+        if (q.help) delete q.help.quiet;
         // `dcBy` and a bar's `noCast.by` name whose number the part's DC is (DEBT T344): the DM's record, never sent (a creature the party does not know of would be named by it; `dcOwner` below reads them).
         delete q.dcBy;
         if (q.noCast && typeof q.noCast === 'object') delete q.noCast.by;

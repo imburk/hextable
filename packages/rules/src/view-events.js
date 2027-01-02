@@ -3,7 +3,7 @@
 import { CONTENT } from './content/index.js';
 import { byHour } from './daylight.js';
 import { col, parse } from './grid.js';
-import { conditionDef } from './modifiers.js';
+import { conditionDef, UNSEEN_HELP } from './modifiers.js';
 import { regionAt, under, unseenCreature } from './space.js';
 import { aloftIn, nameSent, seenName, sightRule, withPartyView } from './vision.js';
 import { objectDef, plainName } from './walls.js';
@@ -110,7 +110,7 @@ const TRADE_KEYS = {
 };
 
 // Event types a player receives unchanged. A type not named in this file is dropped.
-const AS_IS = new Set(['hpRolled', 'hpRerolled', 'moved', 'stood', 'std', 'note', 'down', 'died', 'claimed', 'released',
+const AS_IS = new Set(['hpRolled', 'hpRerolled', 'moved', 'stood', 'std', 'help', 'note', 'down', 'died', 'claimed', 'released',
   'rest', 'restClosed', 'time', 'encounterEnd', 'spawned', 'placed', 'deathSave', 'revealed', 'map', 'region', 'fell', 'speed', 'size', 'edited', 'follow', 'followAsked', 'marchingOrder', 'light', 'hid', 'remains',
   'xp', 'levelReady', 'conclusionSkipped']);   // XP and levels are only ever a party character's; a skip says nothing but that
 
@@ -206,7 +206,7 @@ function viewEventsOf(events, state, viewer) {
   const zonesNow = () => (zonesMemo ??= viewZones(state));
   const kept = [];
   // Timeline entries are events with the in-world time `t` added; the time survives redaction.
-  const out = { push(e) { delete e.unseen; delete e.hb; delete e.unnamed; if (this.ev.t !== undefined) e.t = this.ev.t; kept.push(e); }, ev: null };
+  const out = { push(e) { delete e.unseen; delete e.hb; delete e.unnamed; if (Array.isArray(e.why) && e.why.includes(UNSEEN_HELP)) e.why = e.why.filter((w) => w !== UNSEEN_HELP); if (this.ev.t !== undefined) e.t = this.ev.t; kept.push(e); }, ev: null };
   let lastTurnHidden = null;               // whether the last turn in this list was unseen (null: none yet)
   let casterOpen = false;                  // whether the one who cast the spell (or used the action) that the following saves answer is theirs
   for (const ev of events) {
@@ -402,6 +402,7 @@ function viewEventsOf(events, state, viewer) {
         break;
       case 'effectStart':
       case 'effectEnd': {                              // a lasting effect that involves one of ours
+        if (ev.help && typeof ev.source === 'string' && cls(ev.source) === 'hidden') break;      // the Help action of a creature they do not know of: nothing of it
         if (ev.hiddenGlyph) break;                     // a glyph the party does not know of (Glyph of Warding): nothing of its spell is told
         const targets = (ev.targets || []).filter((id) => cls(id) !== 'hidden');
         if (ev.kid && !targets.length) break;            // what a Symbol's Sphere put on a creature (engine/rolls.js `kid`): told only where the party knows of the creature, whoever cast it

@@ -21,7 +21,7 @@ import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, dieHelp, TUR
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
 import { tagTap, tagHit, meleeInstead, openTap, firstHeroes, memoFor, askStamp, askStands, strikeWords, strikeAsked, strikePress } from './armedtap.js';       // #1897
-import { aimableIn, armedWords } from './objectuse.js';       // #1939
+import { aimableIn, armedWords, workedWords, ownUses } from './objectuse.js';       // #1939
 import { newMemory as newLastSeen, see as lastSeen_ } from './lastseen.js';       // #1961
 import { sightHelp } from './sightwords.js';       // #1900
 import { provokers } from './provokes.js';
@@ -41,7 +41,7 @@ import { SKILLS, CHOICES } from './shared/content/schema.js';
 import { gap, under, hasColumn, footprint, regionAt, landing } from './shared/space.js';
 import { tapAttack, attackScore, granted, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, leftWords, stillArmed } from './flurry.js';
 import { coverOf } from './shared/sight.js';
-import { aimLight } from './aimlight.js';      // #1966: light and "unseen" beside the cover words, from the engine's own `sees`
+import { aimLight, closeWords } from './aimlight.js';      // #1966: light and "unseen" beside the cover words, from the engine's own `sees`
 import { SAVES_PAST_COVER } from './shared/effects.js';      // #1763: the saves the engine judges with no cover (Sacred Flame), so the aim hint names none
 import { autoPlays } from './shared/ai.js';
 import { aiAction } from './standin.js';
@@ -120,7 +120,7 @@ import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from '
 import { createDiceWait, aimSpent } from './dicewait.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays, hitRollSource } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
-import { initLogView, lineHTML, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent, manualLine, setOffWords } from './logview.js';
+import { initLogView, lineHTML, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent, manualLine, setOffWords, helpLine } from './logview.js';
 import { weaponName as heldName, attackRefusal, reloadRefusal, spareStrike } from './shared/weapons.js';
 import * as LL from './lastline.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
@@ -514,7 +514,7 @@ function toastClear() {
 }
 // #2142: the foot of the toast is 6 px over the highest thing that stands at the foot of the screen: the die, the lines over it, the join bar, a reaction card.
 function toastStrip(el) {
-  const tops = ['btn-menu', 'turn-end', 'chips', 'hp-note', 'wait-note', 'wait-why', 'lastline', 'join', 'rp'].map((id) => $(id)).filter((x) => x && !x.hidden && x.getClientRects().length)
+  const tops = ['btn-menu', 'turn-end', 'chips', 'hp-note', 'wait-note', 'wait-why', 'lastline', 'join', 'rp', 'ap-ask'].map((id) => $(id)).filter((x) => x && !x.hidden && x.getClientRects().length)
     .map((x) => pageRect(x)).filter((r) => r.height && r.top > innerHeight / 2).map((r) => r.top);       // one in the top half (a phone on its side) is no part of the foot
   if (tops.length) el.style.setProperty('--toast-bottom', `${Math.round(inRoot(innerHeight - Math.min(...tops) + 6, currentK()))}px`); else el.style.removeProperty('--toast-bottom');
 }
@@ -608,7 +608,7 @@ function tapFoe(e, tapped, pointer, asked, button = false) {
     const touch = (pointer === 'touch' || pointer === 'pen') && !S.pending && !S.prompt, k = `foe:${tapped.id}`;       // while a question waits nothing is asked: the table answers that the question comes first
     if (touch) {
       if (!(asked && asked.id === e.id && asked.k === k && asked.a === a && askStands(asked, S))) {       // #2109: no clock: it stands until something it was about changes, or a tap elsewhere
-        const note = coverOnly(e, [tapped.id], 'attack').get(tapped.id);       // #2355: what the roll is up against is said before the tap that rolls
+        const note = [coverOnly(e, [tapped.id], 'attack').get(tapped.id), closeOf(e, [tapped.id], 'attack', a)].filter(Boolean).join(', ');       // #2355: what the roll is up against is said before the tap that rolls; #2449: and the foe beside
         const say = `${e.attacks.find((x) => x.id === a)?.name ?? 'Attack'} at ${name(tapped.id)}${note ? ` (${note})` : ''}: tap again to attack`;
         moveAsk = { id: e.id, k, a, foe: tapped.id, stamp: askStamp(S, e.id, tapped.id), at: Date.now(), say, button }; refresh();
         // #2428: the hint bar says it; a toast too only where no bar does (said once).
@@ -784,7 +784,7 @@ function markInfo(e, id) {
     : mode.kind === 'action' ? { type: 'act', actor: e.id, action: mode.id, target: id }
     : mode.kind === 'feature' && !mode.area ? { type: 'feature', actor: e.id, feature: mode.id, target: id, ...(mode.extra ?? {}) }
     : mode.kind === 'spell' && !mode.deliver ? castAct({ target: id }) : null;
-  return { name: name(id), feet: Math.round(gap(S, e.pos, t.pos) * FT), cover: coverOnly(e, [id]).get(id) ?? '', why: probe ? dry(probe) : '', friend: (mode.kind === 'attack' || mode.kind === 'action') && !hostile(t, e) };
+  return { name: name(id), feet: Math.round(gap(S, e.pos, t.pos) * FT), cover: [coverOnly(e, [id]).get(id), closeOf(e, [id])].filter(Boolean).join(', '), why: probe ? dry(probe) : '', friend: (mode.kind === 'attack' || mode.kind === 'action') && !hostile(t, e) };
 }
 // The boxes over the map (#1799: on a desk the hint bar and the action row are not bands: each is a hole), and the part of the map that shows between them (#1823).
 function mapCovers() {
@@ -826,11 +826,13 @@ let refreshAsk = null;   // set when the DM taps Refresh from sheet or Refresh t
 let acted = 0;           // actions sent or armed, so a key's step can tell whether its tap sent one
 const dieAsked = new Map();      // #1255: the creatures a Hit Die was asked for just now: the roll is told when it comes back (the events say neither who asked nor by whom)
 const WAYS_SENT = ownWays();       // #2404: the DM's own jumps, which need no notice
+const USES_SENT = ownUses();       // #2449: the DM's own uses of objects, which need no notice
 function act(action, byAI = false) {       // truthy when the action went out (or is armed to), falsy when it was dropped
   if (byAI ? skipping() : skippedBy()) return;
   if (isOffline()) { if (!byAI) toast(OFFLINE_WHY); return false; }      // M6: said, not sent; the table has the last word when the link is back
   acted++;
   WAYS_SENT.sent(action);
+  USES_SENT.sent(action);
   if (action.type === 'spendHitDie') dieAsked.set(String(action.id), Date.now());
   action = CLS.decorate(action);
   // #2439: at a server table the DM's own use of an object for a hero is not the hero's deed in the DM's Undo words (history.js `byDM`). In solo play one person is both.
@@ -1009,6 +1011,9 @@ const shortCard = () => typeof matchMedia === 'function' && matchMedia('(max-wid
 const coverButton = () => $('hint-cover') ?? (() => { const el = Object.assign(document.createElement('button'), { type: 'button', id: 'hint-cover', hidden: true }); el.onclick = () => { mode.coverOpen = !mode.coverOpen; refresh(); }; $('aim-note').before(el); return el; })();
 // #1966: what light and sight do to the roll against each of these targets, in the engine's own words (aimlight.js); a player is told only from the state they were sent.
 const sightOf = (e, ids, spellId, kind = mode.kind) => (kind === 'attack' || spellId ? aimLight(S, e, ids, { kind: spellId ? 'spell' : 'attack', sp: spellId ? SPELLS[spellId] : null, dm: isDM() }) : new Map());
+// #2449: a foe beside the shooter, for a ranged weapon or spell attack (aimlight.js `closeWords`): '' otherwise.
+const closeOf = (e, ids, kind = mode.kind, id = mode.id) => (kind === 'attack' || kind === 'spell' ? closeWords(S, e, inTheFight(S, ids), { ...(kind === 'attack' ? { atk: strikeOf(e, id) } : { sp: SPELLS[id] }), dm: isDM() }) : '');
+const closeSentence = (words) => (words ? `. ${words[0].toUpperCase()}${words.slice(1)}` : '');
 // #1750: the cover each of these targets stands behind, as words, for the ones that have any (the aim line names a foe with its cover beside it).
 function coverOnly(e, ids, kind = mode.kind) {
   ids = inTheFight(S, ids);
@@ -1226,6 +1231,7 @@ function words(ev) {
     case 'died': return [`${n(ev.id)} dies.`, 'bad'];
     case 'deathSave': return [`${n(ev.id)} rolls a Death Save: ${ev.roll}. ${ev.hp > 0 ? 'Back on their feet with 1 Hit Point!' : ev.dead ? 'Dead.' : ev.stable ? 'Stable.' : `${ev.s} success${ev.s === 1 ? '' : 'es'}, ${ev.f} failure${ev.f === 1 ? '' : 's'}.`}`, ev.dead ? 'bad' : ''];
     case 'std': return [spentWords(S.entities[ev.id], ev) || stdLine(n(ev.id), ev.action)];
+    case 'help': return [helpLine(ev, n)];
     case 'note': return [noteText(ev, n)];
     case 'cond': return [ev.cond === 'prone' ? `${n(ev.id)} is knocked Prone.` : `${n(ev.id)} ${conditionPhrase(ev.cond)}${ev.level ? ` (level ${ev.level})` : ''}.`];
     case 'condEnd': return [ev.cond === 'grappled' ? heldEndText(ev, n) : `${n(ev.id)} no longer ${conditionPhrase(ev.cond)}.`];
@@ -1276,7 +1282,7 @@ function words(ev) {
     }
     case 'check': {
       const fw = findWords(ev), what = fw ? fw.verb : ev.hide ? 'tries to hide' : ev.escape !== undefined ? `tries to break free of ${ev.effect ?? (ev.escape === 'someone' ? 'someone' : n(ev.escape))} (${(ev.skill ?? ev.ability ?? 'a check').replace(/-/g, ' ')})` : ev.what ? `tries: ${ev.what}` : `rolls ${ev.skill ? `${SKILLS[ev.skill].toUpperCase()} (${ev.skill.replace(/-/g, ' ')})` : ev.ability.toUpperCase()}`;
-      const how = ev.mode === 'adv' ? ' with Advantage' : ev.mode === 'dis' ? ' with Disadvantage' : '';
+      const how = ev.mode === 'adv' ? ` with Advantage${ev.why?.includes('Help') ? ' (Help)' : ''}` : ev.mode === 'dis' ? ' with Disadvantage' : '';
       const end = fw ? fw.end : ev.success === true ? ' Success.' : ev.success === false ? ' Failed.' : '';
       // Reliable Talent and the like: `floor` is { name, value, was }; the dice show the real face, the d20 counted as `value`.
       const floor = ev.floor ? ` ${ev.floor.name}: the d20 showed ${ev.floor.was} and counts as ${ev.floor.value}.` : '';
@@ -1437,6 +1443,15 @@ function darkSay(ev) {
   darkTold.add(key);
   toast(darkAttackWords({ kind: d.kind, hero: darkHero(S.entities[d.hero]), foe: name(d.foe), magic: (S.effects ?? []).some((fx) => fx.terrain?.dark) }), true, 6000);
 }
+// #2449: a player worked an object: the DM's screen says so (objectuse.js `workedWords`), and a tap on the words shows where. The hosted DM still gets no last-thing line (the log has it all): this is this one kind of
+// news, and it goes by itself, sooner in a fight.
+function workedSay(ev, line) {
+  const words = workedWords(ev, line, { dm: isDM(), solo: !!T.solo, played: !!playedByOther(S.entities[ev.actor]), own: USES_SENT.took(ev) });
+  if (!words) return;
+  const o = S.map.objects?.find((x) => x.id === ev.object);
+  toast(o?.at ? `${words} Tap to look.` : words, true, S.encounter ? 3500 : 7000);
+  const el = $('toast'); if (o?.at && !el.hidden) { el.classList.add('di-tap'); el.onclick = () => { el.hidden = true; showArea({ level: o.level, hexes: [cellKey(o.at)] }); }; }
+}
 function beat(ev, ctx) {
   if (!S) return;
   if (ev.type === 'form' && ev.form) prefs.set(formsKey(ev.id), rememberForm(prefs.get(formsKey(ev.id)), ev.form));       // #2198
@@ -1457,6 +1472,7 @@ function beat(ev, ctx) {
   const tide = tideSay(ev);
   if (tide) toast(tide.toast, true, TIDE_MS);       // #1887: a tide moved at the start of a round, in a short line (the log has the longer one); #1900: as long as the game's other important words (a refusal's 4500 ms), not three seconds: a player who looked away learns of it from the log as well
   darkSay(ev);       // #2137
+  if (ev.type === 'object') workedSay(ev, line);
   const f = floatOf(ev);
   if (f) {
     if (floatRun.id !== ctx.update.id) floatRun = { id: ctx.update.id, n: 0 };
@@ -2493,7 +2509,7 @@ function refresh() {
         const nearF = r0 ? { name: name(r0.id), feet: Math.round(r0.feet), ...(r0.feet <= reach && r0.why ? { why: r0.why } : {}) } : near, nobodyRow = nearF && wk ? wk.rows.find((r) => name(r.id) === nearF.name) : null;
         const noWalk = nobodyRow && !nobodyRow.plan?.ok && !nobodyRow.plan?.gaveUp && nobodyRow.kind !== 'other' ? noWalkWords(nearF.name, nobodyRow.kind) : nobodyRow?.plan?.timedOut && nobodyRow.kind !== 'other' ? lookingWords(nearF.name) : null;       // #1874: a search the clock cut short says it is going on, never that there is no way
         const tail = walls.length ? `. Tap ${litWall(walls)} to attack it` : '';
-        hint = hl.targets.length ? foeWords(what, hl.targets.map((id) => ({ name: name(id), cover: cover.get(id) })), `${hitWords(a.name, walls, true)}${bad.length ? ` (${bad[0].why})` : ''}`)
+        hint = hl.targets.length ? foeWords(what, hl.targets.map((id) => ({ name: name(id), cover: cover.get(id) })), `${hitWords(a.name, walls, true)}${bad.length ? ` (${bad[0].why})` : ''}${closeSentence(closeOf(e, hl.targets))}`)
           : bad.length ? `${a.name} with ${mode.label}: ${bad[0].why}` : wk?.pick ? `${walkOfferWords({ foe: name(wk.pick.id), kind: wk.pick.kind, feet: Math.round(wk.pick.feet), cost: wk.pick.plan.cost, more: !keyMark && foeIds(e).length > 1 })}${tail}`
           : `${nobodyWords(a.name, reach, nearF)}${noWalk ? `. ${noWalk}` : ''}${tail}`;
         if (wk?.pick) { walkUi = true; walkNow = { foe: wk.pick.id, cost: wk.pick.plan.cost }; }
@@ -2683,11 +2699,11 @@ function refresh() {
           else if (picked.length) {
             const told = spellRoll(sp.def) === 'attack' ? coverOnly(e, picked.filter((x) => S.entities[x]?.pos)) : new Map();       // #2355: cover and dark are said before the die, not only in the log after it
             const who = (x) => name(x) + (sp.harmful && S.entities[x] && !hostile(S.entities[x], e) ? ' (a friend)' : '') + (told.get(x) ? ` (${told.get(x)})` : '');
-            hint = sp.repeat && most > 1 ? `${sp.name}: ${dartWords(picked, most, who)}, then tap the die` : `${sp.name}: ${picked.map(who).join(', ')}. ${most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;       // #2139: the darts not tapped are said before the die
+            hint = sp.repeat && most > 1 ? `${sp.name}: ${dartWords(picked, most, who)}, then tap the die${closeSentence(closeOf(e, picked))}` : `${sp.name}: ${picked.map(who).join(', ')}${closeSentence(closeOf(e, picked))}. ${most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;       // #2139: the darts not tapped are said before the die
           }
           else if (hl.bodies) hint = hl.allies.length || hl.targets.length ? bodyAimWords(sp.name) : noBodyWords(sp.name, sp.range);       // #2387
           else hint = (hl.allies || hl.targets).length ? ((cover) => {       // #2290
-            const folds = !!cover && shortCard(), line = `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${folds && !mode.coverOpen ? '' : cover}`;
+            const folds = !!cover && shortCard(), line = `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${closeSentence(closeOf(e, hl.targets ?? []))}${folds && !mode.coverOpen ? '' : cover}`;       // #2449: never folded away
             if (folds) coverSaid = line;
             return line;
           })(coverHint(e, hl.targets ?? [], sp.id)) : spellNobody(e, sp);
@@ -4652,7 +4668,7 @@ function chatSend() {
   $('qchat').addEventListener('focusout', (ev) => { if (!$('qchat').contains(ev.relatedTarget) && !$('qchat-text').value.trim()) setTimeout(() => { if (!$('qchat').contains(document.activeElement)) chatOpen(false); }, 0); });
   for (const sel of [$('say-as'), $('qchat-as')]) sel.addEventListener('change', () => { prefs.set(SAY_KEY, sel.value); syncSay(); });
 }
-const ADV = initAdventurePanel({ mount: $('dm-adventure'), stable: $('dm-qe'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, show: (spot, id) => showPlace(spot, id), prefs, onMarks: () => { placeMarks(); MILL.sync(); }, quiet: () => MILL.on(), map: { hitAt: (...a) => R.hitAt(...a), tapAt: (...a) => R.tapAt(...a) } });      // the DM's module panel (adventurepanel.js, A6)
+const ADV = initAdventurePanel({ mount: $('dm-adventure'), stable: $('dm-qe'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: () => CONTENT.monsters, show: (spot, id) => showPlace(spot, id), prefs, onMarks: () => { placeMarks(); MILL.sync(); }, quiet: () => MILL.on(), openBox: () => { D.open('dm/scenes'); requestAnimationFrame(() => requestAnimationFrame(() => ADV.back())); }, map: { hitAt: (...a) => R.hitAt(...a), tapAt: (...a) => R.tapAt(...a) } });      // the DM's module panel (adventurepanel.js, A6)
 placeMarksOf = () => ADV.marks();
 // #2112: the guide of the Flooded Mill played solo from Play (millstart.js): the goal beside the menu button and a card for each part of the story. In any other game it draws nothing. `busy` only asks (`skipping()` would skip the beats, and it is asked in the middle of one).
 const MILL = initMill({ state: () => S, solo: () => !!T?.solo && !T.readOnly, act, busy: () => TL.busy(), toast, module: (alias) => ADV.copies.get(alias) ?? null, look: (to) => R.lookAt(to.at, to.hexes, clearMap()), again: (btn, words) => twoTap(btn, words, '', playMill), leave: () => reallyLeave(),       // it replaces the game played: asked with a second tap, as the start screen's button is

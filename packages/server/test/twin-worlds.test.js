@@ -8439,3 +8439,35 @@ test("loot packages: taking a line kept off the shelf is answered the same as ta
     ],
   }, { hide: kept("own-kept"), plain: kept("own-other") });
 });
+
+// ---- the Help action of a creature the party does not know of (#2445) ----
+// In one world a hiding goblin distracts Pat's fighter (Help: the goblin's ally would have Advantage against him); in the other it takes the Dodge action. Both are a hidden creature's turn: the players are sent the
+// same, while the effect stands, when a player guesses its id and when it ends at that goblin's next turn.
+test("help: a hiding creature's Help against a party member is sent to nobody, standing or ended", () => {
+  const lurker = (w) => byName(w, "Lurker").id;
+  twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -6, 0], ["cleric", -6, 1], ["wizard", -6, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat" });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 }, name: "Lurker" });
+      Object.assign(byName(w, "Lurker"), { hiding: { dc: 30 } });
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 30 });
+      turnOf(w, lurker(w));
+      w.putIn();
+    },
+    steps: [
+      { by: "Pat", send: { type: "sync" } },
+      { by: "Pat", act: (w) => ({ type: "endEffect", effect: `help:${lurker(w)}` }) },
+      (w) => { w.must({ type: "endTurn", actor: lurker(w) }); turnOf(w, lurker(w)); assert.ok(!(w.state.effects ?? []).some((fx) => fx.help), "the Help ended at the goblin's next turn"); },
+      { by: "Pat", send: { type: "sync" } },
+    ],
+  }, {
+    hide: (w) => { w.must({ type: "help", actor: lurker(w), target: "fighter" }); assert.ok(w.state.effects.some((fx) => fx.help === "attack"), "the hidden case happened"); },
+    plain: (w) => { w.must({ type: "dodge", actor: lurker(w) }); },
+  });
+});

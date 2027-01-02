@@ -12,7 +12,7 @@ import { actBar, breakConcentration, breakFree, effectsOf, escapeParts, endEffec
 import { apart, FT, ground, overlapAt } from '../space.js';
 import { canSee, coverOf, hiddenFrom, sees } from '../sight.js';
 import { barriers, objectDef, theName } from '../walls.js';
-import { conditionName, conditionPhrase, countsFor, incapacitatedBy, modifiers, speedOf } from '../modifiers.js';
+import { conditionName, conditionPhrase, countsFor, incapacitatedBy, modifiers, proficientSkills, speedOf } from '../modifiers.js';
 import { able, actTime, castAbilOf, control, current, dying, ent, fail, featOf, fleetFree, hostile, inFight, living, magicBar, mod, need, ownerOf, payAction, extraLeft, rollDice, rollFor, RuleError, spellStats, up, walled } from './shared.js';
 import { instruction, reactionsOf } from '../reactions.js';
 import { unknown } from '../vision.js';
@@ -231,6 +231,7 @@ function stealthGearNote(e, ev) {
   if (suit) e.stealthNoted = true;      // told once for the creature, for the whole game
   if (suit) ev.push({ type: 'manual', actor: e.id, name: 'Stealth', partial: true, text: `${e.name}'s gear lists ${suit.name}, which gives Disadvantage on Dexterity (Stealth) checks while worn. The engine cannot tell worn from carried for a character with no sheet, so it rolled one die: if ${e.name} wears it, the DM rolls with Disadvantage.` });
 }
+const SKILL_NAME = (id) => id.split('-').map((w) => (w === 'of' ? w : w[0].toUpperCase() + w.slice(1))).join(' ');
 const slug = (x) => String(x).toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const hasTool = (e, tool) => e.gear.some((g) => slug(g) === tool);
 const toolName = (tool) => (tool === 'thieves-tools' ? "Thieves' Tools" : tool.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' '));
@@ -648,6 +649,47 @@ export const handlers = {
     const grant = grantOf(a, ctx), r = abilityCheck(s, e, { ability, skill }, false, grant === 'disadvantage' ? [GRANTS.disadvantage] : [], grant === 'advantage' ? [GRANTS.advantage] : [], a.dc !== undefined ? { ev, dc: a.dc, secret: true } : { ev });
     ev.push({ type: 'check', id: e.id, ability, ...(skill ? { skill } : {}), ...r, ...(a.dc !== undefined ? { dc: a.dc, success: r.total >= a.dc, secret: true } : {}) });
     if (skill === 'stealth') stealthGearNote(e, ev);
+  },
+  // The Help action (SRD "Help [Action]"; docs/specs/rules-expansion.md, "Build notes: the Help action"): { type: 'help', actor, target, skill? }.
+  // Without `skill`, Assist an Attack Roll: in a fight the actor distracts an enemy within 5 feet, and the next attack roll by one of its allies (not its own) against it has Advantage.
+  // With `skill` (one the actor is proficient in), Assist an Ability Check: the ally's next check with it has Advantage. Each is a lasting effect (`help`: 'attack' | 'check') holding a one-use modifier,
+  // which ends at the start of the actor's next turn (durations.js); out of a fight the check's costs nothing and lasts a round of the clock. Who may use the attack's is read from the part's `help` (modifiers.js).
+  help(s, a, ctx, ev) {
+    const e = ent(s, a.actor); control(s, e, ctx);
+    const t = typeof a.target === 'string' && Object.hasOwn(s.entities, a.target) ? s.entities[a.target] : fail('No such creature.');
+    // A creature the party does not know of is not there. The SRD asks no sight of either use ("near enough to assist verbally or physically"; "distract an enemy within 5 feet"), so a known one the helper can't see is helped, or distracted.
+    ctx.role === 'dm' || (!unknown(s, t) && !hiddenFrom(t, e) && !(e.side === 'party' && t.hidden)) || fail('No such creature.');
+    confusedOnly(s, e, 'Help');
+    up(e) || fail(`${e.name} is down.`);
+    able(e);
+    t.id !== e.id || fail(`${e.name} can't Help itself.`);
+    !t.object || fail(`${t.name} is not a creature.`);
+    t.dead && fail(`${t.name} is dead.`);
+    const check = a.skill !== undefined && a.skill !== null, fighting = !!s.encounter && inFight(s, e.id);
+    if (check) {
+      (typeof a.skill === 'string' && Object.hasOwn(SKILLS, a.skill)) || fail('Unknown skill.');
+      t.side === e.side || fail(`${t.name} is not ${e.name}'s ally.`);
+      up(t) || fail(`${t.name} is down.`);
+      proficientSkills(s, e).includes(a.skill) || fail(`${e.name} isn't proficient in ${SKILL_NAME(a.skill)}, so can't help with it.`);
+    } else {
+      s.encounter || fail('Distracting an enemy is for a fight.');
+      hostile(e, t) || fail(`${t.name} is not an enemy of ${e.name}.`);
+      up(t) || fail(`${t.name} is down.`);
+      walled(s, e, t, ctx);
+      apart(s, e, t) * FT <= 5 || fail(`${t.name} is out of reach: an enemy is distracted within 5 feet.`);
+    }
+    if (!check || fighting) { need(s, e, 'action'); s.encounter.budget.action--; }
+    // Out of a fight it is free, so one helper holds one such Help at a time: a new one takes the place of the last.
+    else for (const fx of [...effectsOf(s)]) if (fx.help && fx.source === e.id) endEffect(s, ev, fx, `${e.name} helped again`);
+    // An id made from the helper, not the shared counter: a counter moved by a creature the party does not know of would show in every id after it (as `kidFx`, rolls.js).
+    let id = `help:${e.id}`;
+    for (let n = 2; effectsOf(s).some((x) => x.id === id); n++) id = `help:${e.id}#${n}`;
+    const fx = startEffect(s, { id, name: 'Help', spell: null, source: e.id, conc: false, duration: '1 round' });
+    fx.help = check ? 'check' : 'attack';
+    // `quiet`: a helper the party does not know of. The Advantage holds, and players are not told why (modifiers.js `UNSEEN_HELP`).
+    const quiet = unknown(s, e) ? { quiet: true } : {};
+    fx.parts.push({ target: t.id, modifier: { on: check ? 'check' : 'attack.received', op: 'advantage', ...(check ? { scope: { skill: a.skill } } : {}), uses: 1 }, help: { side: e.side, ...quiet } });
+    ev.push({ type: 'help', id: e.id, target: t.id, ...(check ? { skill: a.skill } : {}) });
   },
   // Stabilizing a creature (SRD "Stabilizing a Character": "You can take the Help action to try to stabilize a creature with 0 Hit Points,
   // which requires a successful DC 10 Wisdom (Medicine) check"): { type: 'stabilize', actor, target }. Within 5 feet and not behind a wall. In a fight it
