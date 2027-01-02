@@ -586,6 +586,52 @@ async function panelPass(browser, url, label, opts) {
         await calmed();
       };
       const asked = () => dm.evaluate(() => { const c = document.getElementById('ap-ask'); return c && !c.hidden && c.getClientRects().length ? c.textContent.replace(/\s+/g, ' ').trim() : null; });
+      // #2463: Call for initiative on ground beside the party, with the goblins staged in the loft above that the players have not been shown: asked first, once; Back arms the tap again; Start without them calls as before.
+      await run.do('Call for initiative beside the staged goblins asks first: Back goes back to the tap, Start without them starts the call without them', async () => {
+        await closeMenu(dm);
+        await calmed();
+        const spot = await D((st) => {
+          const all = Object.values(st.entities), d = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+          const party = all.filter((e) => e.side === 'party' && e.kind === 'pc'), gobs = all.filter((e) => e.enc === 'flooded-mill/loft-goblins');
+          const taken = new Set(all.map((e) => `${e.pos.q},${e.pos.r}`)), lv = st.map.levels.find((l) => l.id === st.map.regions.find((r) => r.id === 'yard').level);
+          return st.map.regions.find((r) => r.id === 'yard').hexes.filter((k) => !taken.has(k)).map((k) => { const [q, r] = k.split(',').map(Number); return { q, r, z: lv.z }; })
+            .filter((h) => party.some((p) => d(h, p.pos) <= 3)).sort((a, b) => Math.max(...gobs.map((g) => d(a, g.pos))) - Math.max(...gobs.map((g) => d(b, g.pos))))[0];
+        });
+        const call = async () => {
+          await openTab(dm, 'dm'); await tap(dm, '#dm-start');
+          await wait(dm, () => window.hextable.mode.kind === 'encounter', null, 5000);
+          await closeMenu(dm); await calmed();
+          await dm.evaluate((h) => window.hextable.R.onTap({ hex: h, id: null }), spot);
+          await waitShown(dm, '#ap-ask [data-do="call-go"]');
+        };
+        await call();
+        const t = await dm.evaluate(() => document.getElementById('ap-ask').textContent);
+        if (!/Goblins in the loft: \d+ foes would be left out, where the players have not been shown\. Starting shows .+ to the players\./.test(t) || !/Start that fight.*Start without them.*Back/.test(t)) throw new Error(t);
+        const r = await dm.evaluate(() => { const b = document.getElementById('ap-ask').getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, w: innerWidth, h: innerHeight, small: [...document.querySelectorAll('#ap-ask button')].filter((x) => x.getBoundingClientRect().height < 43.5).length, cut: document.getElementById('ap-ask').scrollHeight > document.getElementById('ap-ask').clientHeight + 1 }; });
+        if (r.left < 0 || r.right > r.w + 1 || r.top < 0 || r.bottom > r.h || r.small || r.cut) throw new Error(`the question does not fit: ${JSON.stringify(r)}`);
+        if (await dm.evaluate(() => !!window.hextable.state.encounter)) throw new Error('the fight began before the DM answered');
+        if (await shown(pia, '#ap-ask') || await shown(quin, '#ap-ask')) throw new Error('a player is shown the DM\'s question');
+        await shot('6a-call-asked');
+        await tap(dm, '#ap-ask [data-do="call-back"]');
+        await wait(dm, () => window.hextable.mode.kind === 'encounter' && document.getElementById('ap-ask').hidden, null, 5000);
+        await dm.evaluate((h) => window.hextable.R.onTap({ hex: h, id: null }), spot);
+        await waitShown(dm, '#ap-ask [data-do="call-without"]');
+        for (let k = 0; k < 5; k++) {                                      // a tap while beats play is answered "One moment" and sends nothing
+          await calmed();
+          if (await dm.$('#ap-ask:not([hidden]) [data-do="call-without"]')) await tap(dm, '#ap-ask [data-do="call-without"]');
+          if (await wait(dm, () => window.hextable.state.encounter, null, 3000).then(() => true, () => false)) break;
+        }
+        const n = await D((st) => Object.values(st.entities).filter((e) => e.enc === 'flooded-mill/loft-goblins' && st.encounter?.order.some((o) => o.id === e.id)).length);
+        if (n) throw new Error(`${n} goblins are in the fight`);
+        await wait(dm, () => !document.querySelector('#ap-ask [data-do="call-go"]'), null, 10000);
+        for (let k = 0; k < 10 && await dm.evaluate(() => !!window.hextable.state.encounter); k++) {
+          await calmed();
+          await dm.evaluate(() => { if (window.hextable.state.encounter) window.hextable.act({ type: 'endEncounter' }); });
+          await wait(dm, () => !window.hextable.state.encounter, null, 2500).catch(() => {});
+        }
+        if (await dm.evaluate(() => !!window.hextable.state.encounter)) throw new Error('the fight could not be ended');
+        await calmed();
+      });
       await run.do('the party walks into the cellar where the rats are staged: the DM is asked, out of the way of the map\'s middle; Not yet asks no more; the next entry asks again', async () => {
         await panel(); await part('encounters');
         // KT53 (#2078): a staged start takes the party on its rooms' level. With the party in the yard, the rats (the cellar, below) are on another level: no Start the fight on their row yet; the goblins
