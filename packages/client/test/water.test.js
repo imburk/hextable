@@ -12,7 +12,7 @@ cpSync(join(here, '..', 'water.js'), join(tmp, 'water.js'));
 writeFileSync(join(tmp, 'package.json'), '{"type":"module"}');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)).href);
-const { levelAt, toggle, feetOf, where, waterAction, stopAction, tideText, tideRows, levelOf, levelText, planText, waterBeside, besideWords, refusalWords, tideNote } = await imp('water.js');
+const { levelAt, toggle, feetOf, where, waterAction, stopAction, tideText, tideRows, levelOf, levelText, planText, waterBeside, standingWater, startSel, formDefaults, chooseWords, besideWords, refusalWords, tideNote } = await imp('water.js');
 
 const map = { id: 'm', levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: { '0,0': { t: 'stone' }, '1,0': { t: 'stone' } } }, { id: 'up', name: 'Upper', z: 10, tiles: { '1,0': { t: 'stone' } } }], regions: [] };
 const none = { level: null, cells: [], region: '' };
@@ -259,7 +259,7 @@ test('the water is taken in, then the low ground; each is one press and Clear le
     const WT = initWater({ act() {}, toast() {}, getState: () => S, closeMenu() {}, refresh: () => WT.sync(S), tileHex: () => null, dmLevel: () => S.map.levels[0] });
     const all = (n) => [n, ...(n.children ?? []).filter((k) => typeof k === 'object').flatMap(all)], find = (id) => all(host).find((n) => n.id === id);
     WT.sync(S);
-    find('water-to').value = '-130';
+    find('water-to').value = '-130'; find('water-to').oninput();      // typed: never filled over (#2461)
     const r = find('water-region'); r.value = 'way'; r.onchange();
     assert.deepEqual([find('water-take').hidden, find('water-low').hidden], [false, true], 'the water first');
     find('water-take').onclick();
@@ -299,4 +299,23 @@ test('#2272: after the first press, one takes the low ground and the water beyon
   const r = takeRest(map, pick([...one.chosen, ...one.keys]), -130);
   assert.deepEqual([r.sel.cells.slice().sort(), r.took, r.lowTook], [['0,0', '1,0', '2,0', '3,0', '4,0'], 1, 2]);
   assert.deepEqual([waterBeside(map, r.sel, -130).keys, waterBeside(map, r.sel, -130).low], [[], []]);
+});
+
+test('the form starts from the water that is there (#2461)', () => {
+  assert.deepEqual(standingWater(cave).map((b) => [b.surface, b.cells]), [[-140, ['3,0']], [-135, ['4,0']]]);
+  assert.equal(startSel(cave), null);
+  assert.equal(chooseWords(cave), 'Water stands at -140 and -135 ft: pick one of them with "Pick on the map" or a room by name.');
+  assert.deepEqual(formDefaults(cave, picked('4,0')), { surface: -135, to: -130 });
+  assert.deepEqual(formDefaults(cave, picked('4,0'), -10), { surface: -135, to: -140 });
+  assert.equal(formDefaults(cave, { level: null, cells: [], region: '' }), null);
+
+  const sea = { id: 's', levels: [{ id: 'cave', z: -140, tiles: { '0,0': { t: 'stone' }, '1,0': { t: 'water', depth: 10 }, '2,0': { t: 'water', depth: 5 } } }], regions: [{ id: 'dry', level: 'cave', hexes: ['0,0'] }] };
+  assert.deepEqual(startSel(sea), { level: 'cave', cells: ['1,0', '2,0'], region: '', auto: true });
+  assert.equal(chooseWords(sea), '');
+  assert.deepEqual(formDefaults(sea, startSel(sea)), { surface: -140, to: -135 });
+  assert.deepEqual(formDefaults(sea, room('dry')), { surface: -140, to: -135 });
+
+  assert.equal(startSel(map), null);
+  assert.equal(formDefaults(map, none), null);
+  assert.match(chooseWords(map), /^No water stands on this map/);
 });

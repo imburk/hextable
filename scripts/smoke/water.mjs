@@ -256,6 +256,15 @@ export default async function water(browser, url) {
           if ((await tides(page)).length) throw new Error('a tide before anything was set');
           await shot(page, `water-${tag}-section`);
         });
+        // #2461: the valley's water all stands at 0 ft, so the section starts with it chosen and the form filled from it
+        await run.do('the map\'s water is chosen and the heights filled from it; Clear lets it go', async () => {
+          await page.locator('#water-region').scrollIntoViewIfNeeded();
+          await wait(page, () => /^19 cells chosen on .*, the water standing there\.$/.test(document.getElementById('water-count').textContent));
+          const f = await page.evaluate(() => [document.getElementById('water-surf').value, document.getElementById('water-to').value]);
+          if (f.join() !== '0,5') throw new Error(`surface and to: ${f}`);
+          await shot(page, `water-${tag}-prefilled`);
+          await page.click('#water-clear');
+        });
         await run.do('a change with no cells chosen is refused in the section, and sends nothing', async () => {
           await page.click('#water-up');
           await wait(page, () => /Choose cells first/.test(document.getElementById('water-says').textContent));
