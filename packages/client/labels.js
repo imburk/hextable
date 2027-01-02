@@ -3,6 +3,7 @@
 // keeps its bar and its marks (the label draws its name in no colour: the words stay in the page for a screen reader) and gets the
 // name back as soon as there is room. A place pill ("Sea cave (-140 ft)") gives way to any creature's name in the same way.
 // The height tag ("up 10 ft") is a button and is never taken away: it is not handled here.
+// #2446: a numbered name ("Goblin Warrior 2") that has no room whole is tried again as its number alone ("2"), so that creatures of one kind can still be told apart.
 //
 // Pure: no page, no clock. The renderer (render-three.js) measures a label's sizes when its words change, not every frame, and calls
 // `keepNames` once a frame with the places they are drawn at. It imports nothing, so Node tests it as it is.
@@ -30,12 +31,21 @@ export function tierOf(id, hl = {}, dead = false) {
 // Whether two rectangles { x, y, w, h } come within `pad` pixels of each other (pad 0: they share some area).
 export const meets = (a, b, pad = 0) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
 
-// items: [{ id, tier, dist, name, pill, follow, parts, bars, named, pilled, followed }] for the labels drawn now. `name`, `pill` and `follow` are rectangles in screen
+// #2446: the number at the end of the name this viewer is sent, or null. It is the short form of that name.
+export const numberOf = (name) => /\s(\d+)$/.exec(String(name ?? ''))?.[1] ?? null;
+// Where the number is drawn: on the name's own line, in its middle (style.css). Its width is worked from the line's height, a little generous, so nothing more is measured.
+export function shortRect(name, num) {
+  if (!name || !num) return null;
+  const w = Math.min(name.w, name.h * (0.5 * num.length + 0.3));
+  return { x: name.x + (name.w - w) / 2, y: name.y, w, h: name.h };
+}
+
+// items: [{ id, tier, dist, name, short, pill, follow, parts, bars, named, shorted, pilled, followed }] for the labels drawn now. `name`, `pill` and `follow` are rectangles in screen
 // pixels (null: nothing to draw, or not measured yet); `parts` and `bars` are lists of them: what else the label draws and never takes away. `parts` are the words
 // and the button (its marks but "Following", its height tag): words over words cannot be read, so they count against the names of every other creature. `bars` are
 // its bar and its breath bar: they count only when the label is drawn above the name, that is, when its own name was kept first (#1851). `named`, `pilled` and `followed`
-// say whether the name, the pill and the "Following" mark were drawn last frame.
-// Returns { names, pills, follows, z }: sets of the ids that keep the name, the pill, the mark, and z, the stacking of the labels that keep their name (id -> number,
+// say whether the name, the pill and the "Following" mark were drawn last frame. `short` is where the name's number alone would be drawn (`shortRect`; none: no number), `shorted` whether it was.
+// Returns { names, shorts, pills, follows, z }: sets of the ids that keep the name, draw its number instead, keep the pill, the mark, and z, the stacking of the labels that keep their name (id -> number,
 // the more important the higher): a kept name is drawn over the labels that lost theirs, so a bar behind it takes nothing away, and over the less important kept ones.
 // A label with no name rectangle always keeps its name. The turn's, the selected and the armed action's names (tier lit or better) win over every part.
 // #1978: the lead mark is among the `parts`, so a pill (below) and a name that is not a lit one give way to it.
@@ -51,6 +61,15 @@ export function keepNames(all0, { margin = MARGIN, stick = STICK } = {}) {
       names.add(it.id); kept.push(it); z.set(it.id, items.length - order.indexOf(it) + 1); if (it.name) drawn.push(it.name);
     }
   }
+  // #2446: a second try, in the same order, for the names that lost their place: the number alone, by the same rules and with the same margin before it comes back. It is tried only
+  // after every whole name has its place, so it never takes one. A short label is stacked under every whole name (z 1).
+  const shorts = new Set(), sooner = (a, b) => a.tier - b.tier || a.dist * (a.shorted ? stick : 1) - b.dist * (b.shorted ? stick : 1) || (String(a.id) < String(b.id) ? -1 : 1);
+  for (const it of items.filter((o) => o.short && !names.has(o.id)).sort(sooner)) {
+    const pad = it.shorted ? 0 : margin;
+    if (!hit(it.short, drawn, pad) && (it.tier <= TIER.lit || !(items.some((o) => o !== it && hit(it.short, o.parts ?? [], pad)) || kept.some((o) => hit(it.short, o.bars ?? [], pad))))) {
+      shorts.add(it.id); kept.push(it); z.set(it.id, 1); drawn.push(it.short);
+    }
+  }
   // What gives way, in turn: the level pill, then "Following". A pill gives way to a kept name and (#1978) to the words and buttons of another creature, which are never
   // taken away: the lead mark ("★ Zaarth leads"), a "Dying" or "Prone" chip, a height tag. The selected creature's own plate lay over Zaarth's mark on a crowded phone, and a
   // plate that gives way is clear for a moment (it comes back with room), a mark that is gone leaves nobody leading. "Following" gives way to a kept name, to the parts and
@@ -58,16 +77,16 @@ export function keepNames(all0, { margin = MARGIN, stick = STICK } = {}) {
   // says who leads; so the follower chips of a crowd are folded into that one. A creature's own pill and parts never count against its own mark.
   const all = (o) => [...(o.parts ?? []), ...(o.bars ?? [])];
   for (const it of items) {
-    if (!it.pill || !(drawn.some((r) => r !== it.name && meets(it.pill, r, it.pilled ? 0 : margin)) || items.some((o) => o !== it && hit(it.pill, o.parts ?? [], it.pilled ? 0 : margin)))) pills.add(it.id);
+    if (!it.pill || !(drawn.some((r) => r !== it.name && r !== it.short && meets(it.pill, r, it.pilled ? 0 : margin)) || items.some((o) => o !== it && hit(it.pill, o.parts ?? [], it.pilled ? 0 : margin)))) pills.add(it.id);
   }
   const plates = items.filter((o) => o.pill && pills.has(o.id));
   for (const it of items) {
     const pad = it.followed ? 0 : margin;
-    if (!it.follow || (!drawn.some((r) => r !== it.name && meets(it.follow, r, pad)) && !items.some((o) => o !== it && hit(it.follow, all(o), pad)) && !plates.some((o) => o !== it && meets(it.follow, o.pill, pad)))) follows.add(it.id);
+    if (!it.follow || (!drawn.some((r) => r !== it.name && r !== it.short && meets(it.follow, r, pad)) && !items.some((o) => o !== it && hit(it.follow, all(o), pad)) && !plates.some((o) => o !== it && meets(it.follow, o.pill, pad)))) follows.add(it.id);
   }
   const marks = new Set();
   for (const m of placeMarks) if (m.name && !drawn.some((r) => meets(m.name, r)) && !plates.some((o) => meets(m.name, o.pill)) && !items.some((o) => hit(m.name, all(o), 0))) marks.add(m.id);
-  return { names, pills, follows, z, marks };
+  return { names, shorts, pills, follows, z, marks };
 }
 
 // A name whole on the screen (#1858). A label is centred on its creature, so one near the edge hangs over it ("ed Flying Sword 3"). `shiftIn` is how far to move

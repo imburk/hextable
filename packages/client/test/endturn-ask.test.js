@@ -25,6 +25,6 @@ test('on unless this device turned it off; storage that throws leaves it on', ()
 });
 
 test('the button and key N ask through the same function, for a hero only, and never while beats play, a question waits or the link is down', () => {
-  assert.match(app, /const endTurn = \(id\) => \{ if \(CLS\.askCure\(S\.entities\[id\]\)\) return false; if \(askUnused\(id\)\) return false; return !!act\(\{ type: 'endTurn', actor: id \}\); \};/);
+  assert.match(app, /const endTurn = \(id\) => \{ if \(CLS\.askCure\(S\.entities\[id\]\)\) return false; if \(askUnused\(id\)\) return false; if \(skippedBy\(\)\) \{ if \(!askedWords\(\)\) toast\('[^']*Tap again to end the turn\.', true, 3200\); return false; \} return !!act\(\{ type: 'endTurn', actor: id \}\); \};/);
   assert.match(app, /const on = !!e && !e\.actions && plays\(e\) && up\(e\) && asksEnd\(prefs\) && !isOffline\(\) && !askedWords\(\) && !\(TL\.pace === 'wait' && TL\.busy\(\)\);/);
 });

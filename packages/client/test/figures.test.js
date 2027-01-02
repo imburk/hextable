@@ -81,3 +81,14 @@ test('#2116: a rider sits on the back of its mount\'s shape, below the top of a 
   const horse = F.makeFigure(planOf('warhorse', look), { size: 'large', side: 'foe' }, th);
   assert.ok(Math.abs(horse.seat - 1.0 * B.girth({ size: 'large' })) < 0.05, `a warhorse's back is at ${horse.seat}`);
 });
+
+// #2446: a horse's nose lay across the next space: its neck and head reach further forward than its hindquarters back. It stands on the middle of its length, and is no smaller for it.
+test('#2446: a horse stands on the middle of its length, at its full size', () => {
+  for (const id of ['riding-horse', 'warhorse', 'pony', 'draft-horse', 'mule']) {
+    const m = CONTENT.monsters[id], g = B.girth(m), b = F.makeFigure(planOf(id, look), { size: m.size, side: 'foe' }, th), zs = [];
+    for (let i = 10 * 6 * 3; i < b.d.length; i += 10) if (b.d[i + 1] > 0.3 * g) zs.push(b.d[i + 2]);       // above the disc and the feet
+    const lo = Math.min(...zs), hi = Math.max(...zs);
+    assert.ok(Math.abs(lo + hi) < 0.2 * g, `${id}: from ${(lo / g).toFixed(2)} to ${(hi / g).toFixed(2)} of its girth`);
+    assert.ok(hi - lo > 1.5 * g && hi < 0.85 * g, `${id}: ${((hi - lo) / g).toFixed(2)} long, ${(hi / g).toFixed(2)} in front`);
+  }
+});
