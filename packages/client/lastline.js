@@ -37,8 +37,8 @@ export function feed(st, ev, line, { owns, now, entry = null }) {
     case 'encounterStart':
       st.inFight = true; st.mine = null; st.fight = null; st.since = seq; st.turnMine = false; st.myTurnOver = false;
       return;
-    case 'encounterEnd':
-      st.inFight = false; st.fight = null; st.turnMine = false; st.myTurnOver = false;
+    case 'encounterEnd':       // #2453: the fight's line goes with the fight; what happens after it is told as usual
+      st.inFight = false; st.mine = null; st.fight = null; st.turnMine = false; st.myTurnOver = false;
       return;
     case 'turn': {
       const mineNow = ev.someone !== true && ev.id !== undefined && owns(String(ev.id));

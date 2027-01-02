@@ -245,6 +245,15 @@ function pileAt(b, x, z, y, th) {
   b.lathe(px, pz, y, [[0.06, 0.34], [0.07, 0.36], [0.055, 0.38]], 8, 0.2, () => shade(tie, 1));
   b.lathe(px, pz, y, [[0.055, 0.38], [0.11, 0.46], [0, 0.44]], 8, 0.2, () => shade(cloth, 1.08));
 }
+// #2453: a standing barrel or crate with no model is a squat wooden box with dark edges, in the theme's door wood: no ring and no post, so a row of them never reads as a row of levers. About 3 ft high.
+export const CRATE = { w: 0.42, h: 0.62 };
+function crateAt(b, x, z, y, th, { a = 1, turn = 0 } = {}) {
+  const wood = th.door ?? [0.5, 0.33, 0.17], band = wood.map((v) => v * 0.5), { w, h } = CRATE;
+  box(b, [x - w, y, z - w], [x + w, y + h, z + w], wood, a, turn, [x, z]);
+  for (const [y0, y1] of [[0, 0.09], [h - 0.09, h + 0.012]]) box(b, [x - w - 0.012, y + y0, z - w - 0.012], [x + w + 0.012, y + y1, z + w + 0.012], band, a, turn, [x, z]);
+  box(b, [x - w + 0.08, y + h + 0.012, z - w + 0.08], [x + w - 0.08, y + h + 0.02, z + w - 0.08], wood.map((v) => v * 1.1), a, turn, [x, z]);       // the lid inside its rim
+}
+
 // What the walls pass draws of outlines, as text: the walls are rebuilt when it changes.
 export const outlineSig = (map) => map.objects.filter((o) => o.outlined || o.turn).map((o) => `${o.id}:${o.outlined?.colour ?? ''}${o.turn ? `:${o.turn}` : ''}`).join();       // and of a turned thing (#2415)
 
@@ -1257,6 +1266,7 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
       // #2416: a chest and a pile look like what they are; everything else keeps its marker.
       if (isChest(o)) { chestAt(b, w.x, w.z, y, th, { open: showsGold(o), trap, a: unseen ? 0.45 : 1, turn: o.turn ?? 0 }); continue; }
       if (objectDef(o)?.kind === 'pile') { pileAt(b, w.x, w.z, y, th); continue; }
+      if (o.def === 'crate' && objectBlocks(o, 'move')) { crateAt(b, w.x, w.z, y, th, { a: unseen ? 0.45 : 1, turn: o.turn ?? 0 }); continue; }
       b.flatHex(w.x, w.z, y, 0.34, 0.5, [...c, unseen ? 0.45 : 1]);
       if (o.def === 'pit-trap' && o.state === 'open') b.flatHex(w.x, w.z, y + 0.005, 0, 0.6, [0.05, 0.05, 0.06, 1]);
       if (objectBlocks(o, 'move') || o.def === 'lever') b.lathe(w.x, w.z, y, [[0.12, 0], [0.12, o.def === 'lever' ? 0.7 : 1.1], [0, o.def === 'lever' ? 0.8 : 1.2]], 6, 0, () => [...c, 1]);

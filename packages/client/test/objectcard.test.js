@@ -145,3 +145,24 @@ test('#1955: the use after the walk is sent although beats are still playing (th
   assert.equal(acts.at(-1).type, 'use', 'the use went'); assert.equal(busy, false, 'after the beats were skipped');
   card.close();
 });
+
+// #2453: a figure hid a lever behind it: the tap selected the creature and the lever could not be reached.
+test('a tap on a figure that stands over a lever offers the lever beside the creature', () => {
+  const S = newGame(7), [e, mate] = Object.values(S.entities).filter((x) => x.kind === 'pc'), level = S.map.levels[0];
+  S.encounter = null;
+  S.map.objects = [{ id: 'lever', def: 'lever', level: level.id, at: { ...e.pos, q: e.pos.q + 1 }, state: 'up' }];
+  level.tiles[`${e.pos.q + 1},${e.pos.r}`] ??= { t: 'grass', h: 0 };
+  let sel = e.id, spot = { x: 100, y: 280 };
+  const card = initObjectCard({ state: () => S, selected: () => sel, mine: () => true, act() {}, toast() {}, armChanged() {}, skipping: () => false, options: (x) => moveOptions(S, x), provokes: () => [], drop: () => null,
+    question: () => null, gate: () => null, screen: () => spot, moved() {}, retap() {}, body: () => ({ x: 100, y: 320, head: { x: 100, y: 240 }, r: 22 }) });
+  const tap = (who, at = [100, 300]) => card.tap({ at, pointer: 'touch' }, { hex: { ...who.pos } }, who);
+  assert.equal(tap(e), true, 'the selected hero\'s own figure');
+  assert.match(document.last.innerHTML, /Which did you mean\?[\s\S]*data-hero[\s\S]*Lever/);
+  card.close();
+  assert.equal(tap(mate), true, 'another hero\'s figure');
+  assert.match(document.last.innerHTML, new RegExp(`data-hero><span>${mate.name}</span><small>the creature`));
+  card.close();
+  assert.equal(tap(mate, [100, 200]), false, 'a tap on the name over it is the creature\'s');
+  spot = { x: 100, y: 360 };
+  assert.equal(tap(mate), false, 'a lever that shows in front of the figure: the tap is the creature\'s');
+});

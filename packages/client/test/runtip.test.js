@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRunWatch, LONG_RUN_MS, RUN_TIP, RUN_TIP_PREF } from '../pace.js';
+import { createRunWatch, LONG_RUN_MS, RUN_TIP, RUN_TIP_PREF, TIP_CARDS, tipYields } from '../pace.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const foeRun = (extra = {}) => ({ encounter: { order: [{ id: 'g1' }, { id: 'h1' }], turn: 0, round: 1 }, entities: { g1: { side: 'foe' }, h1: { side: 'party' } }, ...extra });
@@ -62,4 +62,15 @@ test('the line is toasted once, and toastClear writes nothing when it has nothin
   assert.equal(app.match(/toast\(RUN_TIP,/g).length, 1, 'one place says it');
   assert.match(app, /if \(el\.classList\.contains\('clear-pick'\) \|\| el\.classList\.contains\('clear-pick-below'\)\) el\.classList\.remove\('clear-pick', 'clear-pick-below'\);/);
   assert.doesNotMatch(app, /^  el\.classList\.remove\('clear-pick', 'clear-pick-below'\);/m, 'no unconditional rewrite of the class');
+});
+
+// #2453: the tip stood over the top of the DM's reaction card.
+test('the tip yields to a card that waits for an answer', () => {
+  const none = () => false;
+  assert.equal(tipYields(foeRun(), none), false);
+  assert.equal(tipYields(foeRun({ pending: { n: 1 } }), none), true);
+  assert.equal(tipYields(foeRun({ prompt: { n: 1 } }), none), true);
+  for (const card of TIP_CARDS) assert.equal(tipYields(foeRun(), (id) => id === card), true, card);
+  const app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.match(app, /if \(yields && !t\.hidden && t\.textContent === RUN_TIP\) t\.hidden = true;/);
 });

@@ -118,13 +118,15 @@ test('hidden while a card or the reaction question is open, and for a viewer wit
   assert.ok(shows(st, { blocked: false }), 'and back when the card is gone');
 });
 
-test('the end of a fight keeps my line for a minute, then it goes', () => {
+test('the end of a fight clears the line at once; what happens after it is told for a minute (#2453)', () => {
   const st = LL.create();
   fight(st);
   feed(st, { type: 'damage', target: 'wren' }, 'Wren takes 4.', { now: 100 });
   feed(st, { type: 'encounterEnd', result: 'victory' });
-  assert.equal(LL.choose(st, { now: 200 }).text, 'Wren takes 4.');
-  assert.equal(LL.choose(st, { now: 100 + LL.QUIET_MS }), null);
+  assert.equal(LL.choose(st, { now: 200 }), null);
+  feed(st, { type: 'heal', target: 'wren' }, 'Wren regains 3.', { now: 300 });
+  assert.equal(LL.choose(st, { now: 400 }).text, 'Wren regains 3.');
+  assert.equal(LL.choose(st, { now: 300 + LL.QUIET_MS }), null);
 });
 
 test('the log hands back its entry and numbers it, so the chevron can open the log at it', () => {
