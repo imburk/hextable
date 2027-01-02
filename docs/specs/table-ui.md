@@ -2475,3 +2475,9 @@ A DM whose only screen is a phone. Client and table server; nothing of the rules
 - **A companion's mark** is square-cornered and carries its own initial, not its master's.
 - **"Companion of..."** stands with the selected creature in the DM's tools too; it sends the same `bond`.
 - **No "Mount..." row** where nothing of the creature's side is a size larger.
+
+## Build notes: the second Cliff Keep pass (#2453)
+
+Client only.
+
+- **The last-thing line ends with the fight.** At `encounterEnd` the line goes at once; it no longer stays its minute. What happens after the fight is told as before.
