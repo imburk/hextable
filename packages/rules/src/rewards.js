@@ -210,12 +210,28 @@ export function concludeFight(s, ev, result, enc, who, land = null) {
   ];
   const c = { id: enc.id, fight: enc.id, result, rounds: enc.round, where: enc.where ?? null, foes, party,
     xp: { base: 0, bonus: [], per: {}, fixed: [] }, loot: [], next: 1, published: false };
+  // Rewards the DM has not settled are never lost (#2459): `p` takes in what this fight has to give. A foe `p` already counts is not counted again.
+  const p = s.conclusion && !s.conclusion.published ? s.conclusion : null;
+  if (p) c.foes = c.foes.filter((f) => !p.foes.some((o) => o.id === f.id && o.counts));
   share(s, c);
   // A foe the party knows nothing of is marked now (publishing reads it afresh): it must not make players' wait line show (#2443).
   for (const f of c.foes) if (s.entities[f.id] ? unknown(s, s.entities[f.id]) : !f.gone) f.seen = false;
-  s.conclusion = c;
-  ev.push({ type: 'conclusionReady', fight: c.fight });
-  if (mode === 'auto') publish(s, ev, land);
+  const nothing = p && nothingToGive(c);            // then `p` stays as it is, not even published under 'auto'
+  if (p) s.conclusion = nothing ? p : carry(s, p, c);
+  else s.conclusion = c;
+  ev.push({ type: 'conclusionReady', fight: s.conclusion.fight });
+  if (mode === 'auto' && !nothing) publish(s, ev, land);
+}
+
+// The waiting rewards `p` with those of the fight just over, `c`: one card, `p`'s lines and the DM's edits kept. Players are told a waiting card's `fight`, so it takes the new
+// fight's only when that gives something the party knows of; else an unseen death would show in it. A share set by hand takes the new fight's on top (one set to 0 stays 0).
+function carry(s, p, c) {
+  const head = c.foes.some((f) => f.counts && f.seen !== false) ? c : p;
+  const next = { ...p, id: head.id, fight: head.fight, result: head.result, where: head.where, rounds: p.rounds + c.rounds,
+    foes: [...p.foes.filter((o) => !c.foes.some((f) => f.id === o.id)), ...c.foes], party: [...new Set([...p.party, ...c.party])] };
+  for (const id of next.xp.fixed) if (next.xp.per[id] > 0) next.xp.per[id] = Math.min(REWARD_LIMITS.xp, next.xp.per[id] + (c.xp.per[id] ?? 0));
+  share(s, next);
+  return next;
 }
 
 // Whether pending rewards hold nothing yet (a fight the DM ended with nothing defeated, #2443): no line stands over the map for
