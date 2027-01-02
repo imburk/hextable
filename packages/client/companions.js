@@ -119,6 +119,9 @@ export function familiarWhy(dry, action, foes) {
   }
   return first;
 }
+// A companion that takes orders and was not commanded for this turn is not its master's to set (#2447: the engine refuses): say who plays it.
+const dmPlays = (c, dry) => c.bond.orders === 'command' && /isn't yours to control/.test(dry({ type: 'companion', actor: c.id, auto: !c.bond.auto }));
+const dmPlaysWords = (S, c) => `${nameOf(S, c)}: the DM plays it unless you command it`;
 // The companion rows of one creature's Features tab, Move tab and Attacks tab: { features: [], move: [], attacks: [] }, in the shape actionpanel.js draws (`kind: 'comp'`).
 // `dry(action)` is the engine's answer to the action ('' = it would be accepted). `fight`: whether `e` is in a fight now.
 export function companionRows(S, e, dry, { open = null, mode = null } = {}) {
@@ -150,10 +153,10 @@ export function companionRows(S, e, dry, { open = null, mode = null } = {}) {
     out.features.push(row({ id: 'comp:recall', op: 'recall', label: 'Recall…', sub: `${pocket.map((p) => p.name).join(', ')} in the pocket dimension`, chip: 'Magic action', time: fight ? 'action' : null, why, armed: open?.op === 'recall' }));
   }
   // Let it act: the engine plays the companion on its own turn, or waits for its player.
-  const free = ownTurns(S, mine);
-  if (free.length) {
-    out.features.push(row({ id: 'comp:auto', op: 'auto', label: 'Let it act…', sub: free.map((c) => `${nameOf(S, c)} ${c.bond.auto ? 'acts on its own' : 'waits for you'}`).join(' · '),
-      why: first(free.map((c) => ({ why: dry({ type: 'companion', actor: c.id, auto: !c.bond.auto }) }))), armed: open?.op === 'auto' }));
+  const free = ownTurns(S, mine), yours = free.filter((c) => !dmPlays(c, dry));
+  if (yours.length) {       // #2447: with none of them yours to set, there is no row
+    out.features.push(row({ id: 'comp:auto', op: 'auto', label: 'Let it act…', sub: free.map((c) => (dmPlays(c, dry) ? dmPlaysWords(S, c) : `${nameOf(S, c)} ${c.bond.auto ? 'acts on its own' : 'waits for you'}`)).join(' · '),
+      why: first(yours.map((c) => ({ why: dry({ type: 'companion', actor: c.id, auto: !c.bond.auto }) }))), armed: open?.op === 'auto' }));
   }
   // A touch spell delivered by the familiar (cast { deliver }): the spell is armed as any is, and the familiar delivers it.
   const fams = mine.filter(isFamiliar);
@@ -237,7 +240,8 @@ export function pickerHtml(S, e, open, dry) {
   }
   if (open.op === 'recall') return wrap('Recall which?', pocket.map((p) => { const r = dry({ type: 'recall', actor: e.id, id: p.id }); return btn(`data-cc-recall="${esc(p.id)}"`, p.name, /^Pick a space/.test(r) ? '' : r); }).join(''));
   if (open.op === 'mount') return wrap('Mount which?', mountCandidates(S, e).map((c) => btn(`data-cc-mount="${esc(c.id)}"`, nameOf(S, c), dry({ type: 'mount', actor: e.id, mount: c.id }))).join('') || '<small class="ap-s">Nobody here to ride.</small>');
-  if (open.op === 'auto') return wrap('Let it act on its own?', ownTurns(S, mine).map((c) => btn(`data-cc-auto="${esc(c.id)}"`, `${nameOf(S, c)}: ${c.bond.auto ? 'wait for me' : 'act on its own'}`, dry({ type: 'companion', actor: c.id, auto: !c.bond.auto }))).join(''));
+  if (open.op === 'auto') return wrap('Let it act on its own?', ownTurns(S, mine).map((c) => (dmPlays(c, dry) ? `<small class="ap-s">${esc(dmPlaysWords(S, c))}</small>`
+    : btn(`data-cc-auto="${esc(c.id)}"`, `${nameOf(S, c)}: ${c.bond.auto ? 'wait for me' : 'act on its own'}`, dry({ type: 'companion', actor: c.id, auto: !c.bond.auto })))).join(''));
   return '';
 }
 

@@ -167,3 +167,38 @@ test('#2437: a controlled mount ridden before the fight is listed under its ride
   const tags = rowHTML(s, rows[i], { dm: true });
   assert.ok(tags.includes('On Riding Horse') && !tags.includes('Riding Riding'));
 });
+
+// #2447: a companion that takes orders is not its master's to set until commanded: the row says who plays it, and with nothing else to set there is no row.
+test('Let it act: a commanded pet is said to be the DM\'s to play, never offered and then refused', () => {
+  const s = table(), at = s.entities.ven.pos;
+  const add = (kind, orders) => {
+    const before = new Set(Object.keys(s.entities));
+    for (const [q, r] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1], [2, 0], [0, 2]]) if (apply(s, { type: 'spawn', monster: 'wolf', at: { q: at.q + q, r: at.r + r, z: 0 } }, DM).ok) break;
+    const e = Object.values(s.entities).find((x) => !before.has(x.id));
+    e.side = 'party';
+    ok(apply(s, { type: 'bond', actor: e.id, to: 'ven', kind, ...(orders ? { orders } : {}) }, DM));
+    return e;
+  };
+  const pet = add('pet', 'command');
+  ok(apply(s, { type: 'startEncounter', center: at, radius: 14 }, DM));
+  s.encounter.turn = s.encounter.order.findIndex((o) => o.id === 'ven');
+  const dry = (a) => { const r = apply(structuredClone(s), a, PAT); return r.ok ? '' : r.error; };
+  const rows = () => { const v = view(s, PAT); return C.companionRows(v, v.entities.ven, dry).features; };
+  assert.equal(rows().find((r) => r.id === 'comp:auto'), undefined, 'nothing it can do: no row');
+  const free = add('pet');
+  s.encounter.turn = s.encounter.order.findIndex((o) => o.id === 'ven');
+  const row = rows().find((r) => r.id === 'comp:auto'), v = view(s, PAT);
+  assert.ok(row && !row.why, row?.why);
+  assert.match(row.sub, /: the DM plays it unless you command it/);
+  assert.match(row.sub, /waits for you/, 'the other companion is still theirs');
+  const html = C.pickerHtml(v, v.entities.ven, { op: 'auto', actor: 'ven' }, dry);
+  assert.ok(html.includes(`data-cc-auto="${free.id}"`) && !html.includes(`data-cc-auto="${pet.id}"`));
+  assert.match(html, /the DM plays it unless you command it/);
+  assert.doesNotMatch(html, /isn't yours to control/);
+});
+
+// #2447: a rider parted from its mount by the DM's placing is not said to have dismounted, as if by choice (the engine's `apart`, which only that brings).
+test('the log says the DM set a rider and its mount apart', async () => {
+  const app = (await import('node:fs')).readFileSync(join(tmp, 'app.js'), 'utf8');
+  assert.match(app, /ev\.why === 'apart'\) return \[`The DM set \$\{n\(ev\.id\)\} and \$\{n\(ev\.mount\)\} down apart, so \$\{n\(ev\.id\)\} is no longer riding\.`\]/);
+});

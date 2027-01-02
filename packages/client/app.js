@@ -55,7 +55,7 @@ import { initSpawnFind, mountFolds, FOLDS as FOLD_DEFS, FOLD_FALLBACK, keepAbove
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction, LAMP_FT } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, leaderIds, leadChange, takesLeadWords, deathRollWords, walkedFoe, asideWatch, opensTurns } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, inTheFight, yourTurnId, turnTitle, turnHome, turnMine, endsItself, leaderIds, leadChange, takesLeadWords, deathRollWords, walkedFoe, asideWatch, opensTurns } from './tracker.js';
 import { initWaiting, homebrewLine, noteWords, effectEndWords, awayTurnWords, turnMovedWords, questionWords, QUESTION_ENGINE, whoseTurn, dmAwayWords } from './waiting.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
@@ -1259,7 +1259,8 @@ function words(ev) {
     case 'delivered': return [`${n(ev.id)} delivers ${n(ev.by)}'s ${SPELLS[ev.spell]?.name ?? 'spell'}.`];
     case 'reasserted': return [`${n(ev.by)} keeps ${n(ev.id)} under control again.`];
     case 'mounted': return [`${n(ev.id)} mounts ${n(ev.mount)}.`];
-    case 'dismounted': return [`${n(ev.id)} ${ev.fell ? 'falls off' : 'dismounts from'} ${n(ev.mount)}${{ prone: ': knocked Prone', pushed: ': pushed', pulled: ': pulled', teleport: ': teleported', size: ': its size changed' }[ev.why] ?? ''}.`, ev.fell ? 'bad' : ''];
+    case 'dismounted': if (ev.why === 'apart') return [`The DM set ${n(ev.id)} and ${n(ev.mount)} down apart, so ${n(ev.id)} is no longer riding.`];       // #2447: only the DM's placing parts them so
+      return [`${n(ev.id)} ${ev.fell ? 'falls off' : 'dismounts from'} ${n(ev.mount)}${{ prone: ': knocked Prone', pushed: ': pushed', pulled: ': pulled', teleport: ': teleported', size: ': its size changed' }[ev.why] ?? ''}.`, ev.fell ? 'bad' : ''];
     case 'companion': return [`${n(ev.id)} ${ev.auto ? 'acts on its own now' : 'waits for its player\'s orders'}.`];
     case 'vanished': {
       const w = { hp0: 'drops to 0 Hit Points and vanishes', master: 'vanishes: its master is gone', leash: 'strays too far and vanishes', dismissed: 'is dismissed', replaced: 'is replaced by a new one', ended: 'ends with its spell' }[ev.why] ?? 'vanishes';
@@ -2086,7 +2087,7 @@ function noteSaid() {
 // (the old name for "not mine": the die is then the sheet of my own character). `byAI`: the engine's own answer for what the auto-play plays.
 const turnWho = () => ({ plays, dm: isDM(), auto: $('dm-auto').checked, byAI: (e) => autoPlays(S, e.id, { offline: offlineOf }) });
 const turnHomeNow = () => (S && T ? turnHome(S, turnWho()) : 'arc');
-const endsTurn = () => !!S && !!T && !T.readOnly && turnMine(S, turnWho());       // End turn beside the die: my creature's turn, at 0 Hit Points too (the ring is dark then)
+const endsTurn = () => !!S && !!T && !T.readOnly && turnMine(S, turnWho()) && !endsItself(S, { dm: isDM(), dmAway: T.dmAway });       // End turn beside the die: my creature's turn, at 0 Hit Points too (the ring is dark then)
 // The die on a turn I run: the creature up is selected and looked at, and its Character screen opens. An aim that selecting another creature lost is armed again as it was (`goToActive`), and the
 // sheet stays shut for it (an armed action folds the menu: the aim is on the map), and false is returned so the die falls through (`dieSheet`) rather than doing nothing. Returns whether the sheet opened.
 // `cancel`: the long-turn nudge's tap (a live button that must do something): the armed aim is put down and the sheet opens, with End turn outlined (style.css `body.turn-nudge #turn-end`).
@@ -2234,6 +2235,7 @@ function waitItems() {
   if (isDM()) {
     for (const p of (T.lobby?.pending ?? [])) items.push({ text: `${p.name} is waiting to join`, short: `${p.name} asks to join`, label: 'Let in', act: `in:${p.id}` });
     items.push(...offersWait());       // #2109
+    items.push(...SHOP.waiting().map((a) => ({ text: a.text, short: a.short, label: 'Look', act: `haggle:${a.key}` })));       // #2447: a haggle asked and not answered, after a reload too
     if (S.conclusion && S.conclusion.published === false) items.push({ text: 'A fight is over and its rewards are not settled', short: 'rewards to settle', label: 'Settle', act: 'rewards' });
     for (const r of roomsNearParty(S)) items.push({ text: `The party is close to ${r.name}, which the players have not been shown`, short: `${r.name} is close and not shown`, label: 'Reveal', act: `reveal:${r.id}` });       // #2035: open floor between, no door: the engine shows nothing until one stands beside it
   } else {
@@ -3015,7 +3017,7 @@ function renderDM() {
   QE.sync(S, selId); WT.sync(S); OS.sync(S);
   $('dm-solo').hidden = !T.solo;
   const lb = T.lobby || { members: [], pending: [] }, table = $('dm-table');
-  const owed = lb.pending.length + (S.conclusion && S.conclusion.published === false ? 1 : 0) + offersWait().length + TD.due();       // players waiting to be let in, characters offered, and rewards waiting to be settled
+  const owed = lb.pending.length + SHOP.waiting().length + (S.conclusion && S.conclusion.published === false ? 1 : 0) + offersWait().length + TD.due();       // players waiting to be let in, characters offered, and rewards waiting to be settled
   $('dm-badge').hidden = !owed; $('dm-badge').textContent = owed; badgeWords();
   // #2293: an arrival, an offered character or a copy request is said once, after whatever else this update says of it.
   { const news = T.solo ? '' : HC.arrivals(S.todo?.cards ?? []); if (news) setTimeout(() => toast(news, true, 6000), 0); }
@@ -3856,7 +3858,7 @@ function askUnused(id) {
   const say = endWords(shownName(S, e), foe); endAsked = { turn, at: Date.now(), say }; toast(say, true, 6000);
   return true;
 }
-const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return false; if (askUnused(id)) return false; return !!act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first
+const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return false; if (askUnused(id)) return false; if (skippedBy()) { if (!askedWords()) toast('What was playing is skipped. Tap again to end the turn.', true, 3200); return false; } return !!act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first
 // End turn, or for the DM on another player's turn Skip (#1809), which asks once more: End turn beside the die (`#turn-end`, menu.md Decision 3), Skip turn on that hero's row of Turns, and key N.
 // #2040: a phone's sheet covers the map, so once End turn is sent it folds away (the die brings it back); a wide screen's column stays.
 function endOrSkip(id) {
@@ -4240,6 +4242,7 @@ $('waiting-list').addEventListener('click', (ev) => {
   else if (kind === 'rewards') { foldMenu(); $('dm-rewards-open').click(); }
   else if (kind === 'reveal') { const a = revealAction(S, id); if (a) act(a); }       // #2035: the Rooms and foes list's own action
   else if (kind === 'ho') { foldMenu(); HO.open(id); }
+  else if (kind === 'haggle') SHOP.look(id);
   else if (kind === 'sheet') { select(id); D.open('sheet'); refresh(); }
 });
 $('set-follow').checked = followTurn();

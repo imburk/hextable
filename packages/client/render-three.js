@@ -10,7 +10,7 @@ import * as THREE from './vendor/three/three.module.js';
 import { HEX, gridOf, col as cellCol } from './shared/grid.js';
 import { STEP_FREE, deckCells, footprint, ground, surfaces, under, waterAt } from './shared/space.js';
 import { breathView } from './breath.js';
-import { keepNames, shiftIn, tierOf, labelMarks, leaderIds, leadWords, floatY, TIER, onSpot } from './labels.js';
+import { keepNames, numberOf, shortRect, shiftIn, tierOf, labelMarks, leaderIds, leadWords, floatY, TIER, onSpot } from './labels.js';
 import { symbol, MARK_SYMBOLS } from './symbols.js';       // #2022: the marks of a module's places       // #1945: labelMarks, leaderIds: the lead mark
 import { pageRect, edgeNow } from './uiscale.js';       // #1848
 import { twoFingers, wellInside, clearOfButtons, AHEAD_FT } from './fromabove.js';       // #2179: two fingers on the map tilt, or pinch and turn
@@ -25,7 +25,7 @@ let GD = null;
 let FG = null;
 const blockOf = (id) => (Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[id] : Object.hasOwn(CONTENT.summons, id) ? CONTENT.summons[id] : undefined);
 import { CONTENT } from './shared/content/index.js';
-import { Models, addSheet, attackTiming, clipFor, emptyPack, fit, handShape, letGo, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel, sheetUse, usedSide, bytesOf, modelTop, tagRise } from './models.js';
+import { Models, addSheet, attackTiming, clipFor, emptyPack, fit, handShape, letGo, makeBase, modelBudget, modelFor, modelsMode, packRules, sheetItem, sheetModel, sheetUse, usedSide, bytesOf, modelTop, shapeTop, tagRise } from './models.js';
 import { ObjectModels, objectBudget } from './objectmodels.js';       // #2213, #2220
 import { BLOCK, THUMB, LAMP, WARM, growFor, blockBox, planeY, Builder, UNIT, arenaFlashCells, buildEdge, buildDeskLight, buildFlames, buildMist, buildOverlay, barFor, buildTerrain, wellsOf, buildWalls, cutSetFor, deskLights, deskSig, flameSig, girth, lay, lightAt, lightPoints, makeBlob, makePawn, makeShot, makeVeil, mistSig, model, nearestTag, outlineSig, pawnHeight, sightSig, sourceSig, spot, stand, surfY, swingDoor, terrainCells, thingInCell, thingName, tileSig, zoneHexes, zoneLabel, keepOf, shutIn, exploredAt, MIST, MIST_H, yardOf, occluders, shellWall, OPEN, OPEN_GLSL, openedAt, openSteps, hiddenCount, meetsKept, outsideStone, jitter, roofedOver, laidIn, lieOf, downed, liesInSpace, pointsOf } from './three-build.js';
 
@@ -558,6 +558,7 @@ export class ThreeRenderer {
       const sf = ground(state.map, e.pos) ? null : under(state.map, e.pos);
       const shown = (e.form?.name ? `${e.name} (${e.form.name})` : e.name) + (e.melded ? ' (in the stone)' : '');             // a druid in Wild Shape: 'Wren (Brown Bear)'
       a.el.firstChild.textContent = shown;
+      { const n = numberOf(e.name); if (n) a.el.firstChild.dataset.num = n; else delete a.el.firstChild.dataset.num; a.num = n; }       // #2446: drawn alone where the whole name has no room (labels.js, style.css)
       { const tag = a.el.querySelector('.alt'), up = sf && !e.dead ? e.pos.z - sf.z : 0, water = e.dead ? null : waterAt(state.map, e.pos), deep = water ? water.z - (e.pos.z ?? 0) : 0;       // #2179: under water, how far under
         tag.hidden = !(up > 0 || deep > 0);
         if (deep > 0) { tag.textContent = `${deep} ft under`; tag.setAttribute('aria-label', `${shown}: ${deep} ft under water. Choose a depth`); }
@@ -2127,8 +2128,9 @@ export class ThreeRenderer {
         if (tag.textContent !== words) { tag.textContent = words; tag.hidden = !words; a.box = null; }
         if ((a.el.dataset.lv ?? '') !== inl) { if (inl) a.el.dataset.lv = inl; else delete a.el.dataset.lv; a.el.firstChild.dataset.lv = inl; a.box = null; }       // #2018: on a phone the level follows the name on its own line (style.css)
         if (t.corner) corner = t.corner; }
-      // A mount with a rider drawn on it is named at its foot (on a deck, the deck's): the space above it is the rider's. A model of the table's pack has its tag by its own height (#2425).
-      const d = a.pup?.id.startsWith(TABLE) ? a.pup.def : null, top = d ? modelTop(a.pup.entry.dim, fit(a.pup.entry.dim, a.size, this.G.kind) * (d.scale ?? 1), d.height ?? 0) : null;
+      // A mount with a rider drawn on it is named at its foot (on a deck, the deck's): the space above it is the rider's. A model of the table's pack has its tag by its own height (#2425), a Large
+      // shape by its own top (#2446).
+      const d = a.pup?.id.startsWith(TABLE) ? a.pup.def : null, top = d ? modelTop(a.pup.entry.dim, fit(a.pup.entry.dim, a.size, this.G.kind) * (d.scale ?? 1), d.height ?? 0) : a.pup ? null : shapeTop(a.fig, a.k ?? 1);
       const p = this.#project(C, a.x, a.y + tagRise({ carry: a.carry, lift: a.lift ?? 0, tilt: a.tiltNow ?? 0, k: a.k ?? 1, top }), a.z);
       const buried = a.roofed && id !== this.hl.selected && a.lvl?.id !== here;       // #2210: under a floor of another level than the one in view: its label would show through
       a.at = p && !a.above && !buried ? p : null;
@@ -2153,7 +2155,7 @@ export class ThreeRenderer {
       }
       const b = a.box, rm = this.room; a.dx = shiftIn(a.at.x, b.w, rm.lo, rm.hi, rm.cw);       // #1858: moved inward by what hangs over the edge, while its creature is on the screen
       const x0 = a.at.x + a.dx - b.w / 2, y0 = a.carry ? a.at.y + 6 : a.at.y - b.h, rect = (r) => (r && r[2] > 0 && r[3] > 0 ? { x: x0 + r[0], y: y0 + r[1], w: r[2], h: r[3] } : null);
-      items.push({ id, tier: tierOf(id, this.hl, a.wasDead), dist: Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]), name: rect(b.n), pill: rect(b.p), follow: rect(b.f), parts: b.parts.map(rect).filter(Boolean), bars: b.bars.map(rect).filter(Boolean), named: !a.nameless, pilled: !a.pillless, followed: !a.followless });
+      items.push({ id, tier: tierOf(id, this.hl, a.wasDead), dist: Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]), name: rect(b.n), short: shortRect(rect(b.n), a.num), shorted: !!a.short, pill: rect(b.p), follow: rect(b.f), parts: b.parts.map(rect).filter(Boolean), bars: b.bars.map(rect).filter(Boolean), named: !a.nameless, pilled: !a.pillless, followed: !a.followless });
     }
     // #2022: the marks of a module's places, at their cell (not on a level lifted away, nor off the screen), judged with the names: a mark gives way to every one of them.
     const marks = this.markEls ?? [];
@@ -2179,7 +2181,8 @@ export class ThreeRenderer {
     }
     for (const [id, a] of this.actors) {
       if (!a.at) { a.boxes = null; continue; }
-      const nameless = !keep.names.has(id), pillless = !keep.pills.has(id);
+      const nameless = !keep.names.has(id), pillless = !keep.pills.has(id), short = keep.shorts.has(id);
+      if (short !== !!a.short) { a.short = short; a.el.classList.toggle('short', short); }       // #2446: still `nameless`: the whole name stays in the page, drawn in no colour
       if (nameless !== !!a.nameless) { a.nameless = nameless; a.el.classList.toggle('nameless', nameless); const lb = a.el.querySelector('.marks b.leading'); if (lb) lb.textContent = leadWords(a.who, nameless); }       // #1962
       if (pillless !== !!a.pillless) { a.pillless = pillless; a.el.classList.toggle('pillless', pillless); }
       const followless = !keep.follows.has(id);
@@ -2189,6 +2192,7 @@ export class ThreeRenderer {
       a.el.style.transform = `translate(${a.at.x + a.dx}px, ${a.at.y}px) translate(-50%, ${a.carry ? '6px' : '-100%'})`;
       // #1881: what is drawn of this label now, for a tap on it (`#namesAt`): the name where it kept its name, the bar and the marks always (the ones that are not shown have no size).
       const it = drawnBy.get(id); a.boxes = it ? [...(nameless ? [] : [it.name]), ...it.parts, ...it.bars].filter(Boolean) : null;
+      if (short && a.boxes) a.boxes.push(it.short);       // #2446: the number that is drawn is part of the creature to a tap
     }
     (this.traceSpots ?? []).forEach((t, i) => { const el = this.traceEls[i], p = el && this.#project(C, t.x, t.y, t.z); if (el) { el.style.display = p ? '' : 'none'; if (p) el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`; } });
     for (const c of this.colEls) { const p = this.#project(C, c.x, c.y, c.z); c.el.style.display = p ? '' : 'none'; if (p) c.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(34px, -50%)`; }

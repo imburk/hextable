@@ -10,7 +10,8 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { turnHome, turnMine } = await import(pathToFileURL(join(tmp, 'tracker.js')));
+const { turnHome, turnMine, endsItself } = await import(pathToFileURL(join(tmp, 'tracker.js')));
+const { view } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { autoPlays } = await import(pathToFileURL(join(tmp, 'shared/ai.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
@@ -103,7 +104,7 @@ test('a hero who drops to 0 Hit Points on its own turn still has End turn: the r
 test('the page lights the ring, shows End turn beside the die and picks the die\'s sheet from turnHome; the die follows dieHome', () => {
   const app = readFileSync(join(tmp, 'app.js'), 'utf8'), drawer = readFileSync(join(tmp, 'drawer.js'), 'utf8'), html = readFileSync(join(tmp, 'index.html'), 'utf8');
   assert.match(app, /turn = turnHomeNow\(\) === 'sheet'/, 'the ring is lit by the same answer');
-  assert.match(app, /const endsTurn = \(\) => !!S && !!T && !T\.readOnly && turnMine\(S, turnWho\(\)\);/, 'End turn asks the same question, standing or down');
+  assert.match(app, /const endsTurn = \(\) => !!S && !!T && !T\.readOnly && turnMine\(S, turnWho\(\)\) && !endsItself\(/, 'End turn asks the same question, standing or down, less a turn that plays itself (#2447)');
   assert.match(app, /const ends = endsTurn\(\);\s*\n\s*end\.hidden = !ends;/);
   assert.match(app, /if \(turnHomeNow\(\) === 'sheet' && openTurnSheet\(\)\) return true;/, 'and the die\'s sheet is the creature up');
   assert.match(app, /dieSheet: \(\) => dieSheet\(\)/, 'the die takes it');
@@ -156,4 +157,27 @@ test('the turn chip has a polite live region beside it that says whose turn it i
   const html = readFileSync(join(here, '../index.html'), 'utf8'), app = readFileSync(join(here, '../app.js'), 'utf8');
   assert.match(html, /<div id="order-live" class="sr-only" role="status" aria-live="polite"><\/div>/);
   assert.match(app, /orderSaid\(on \? rawTurnLine\(\)\?\.text \?\? '' : ''\)/, 'the words are the turn line\'s own, and cleared when the fight is over');
+});
+
+// #2447: a player is offered no End turn on a companion that plays itself: the DM's screen plays and ends it. On their own hero's turn, and on a companion they play, it stands as before.
+test('a player: no End turn on a companion that plays itself, unless the DM is away', () => {
+  const s = newGame(7);
+  ok(apply(s, { type: 'claim', entity: 'fighter', user: 'pat', userName: 'Pat' }, PAT));
+  const at = s.entities.fighter.pos;
+  for (let q = -3; q <= 3 && Object.keys(s.entities).filter((id) => s.entities[id].tpl === 'wolf').length < 1; q++) apply(s, { type: 'spawn', monster: 'wolf', at: { q: at.q + q, r: at.r + 1, z: 0 } }, DM);
+  const wolf = Object.values(s.entities).find((e) => e.tpl === 'wolf');
+  wolf.side = 'party';
+  ok(apply(s, { type: 'bond', actor: wolf.id, to: 'fighter', kind: 'pet' }, DM));
+  ok(apply(s, { type: 'startEncounter', center: at, radius: 14 }, DM));
+  const ends = (id, more) => endsItself(view(turnOf(s, id), PAT), { dm: false, ...more });
+  assert.equal(ends(wolf.id), false, 'a companion that waits for its player');
+  ok(apply(s, { type: 'companion', actor: wolf.id, auto: true }, PAT));
+  assert.equal(turnMine(view(turnOf(s, wolf.id), PAT), { plays: () => true }), true, 'it is still theirs');
+  assert.equal(ends(wolf.id), true);
+  assert.equal(ends(wolf.id, { dmAway: true }), false, 'nothing plays it while the DM is away');
+  assert.equal(ends(wolf.id, { dm: true }), false, 'the DM\'s own button is turnMine\'s to say');
+  assert.equal(ends('fighter'), false, 'their own hero');
+  const app = readFileSync(join(here, '..', 'app.js'), 'utf8');
+  assert.match(app, /!endsItself\(S, \{ dm: isDM\(\), dmAway: T\.dmAway \}\)/);
+  assert.match(app, /if \(skippedBy\(\)\) \{ if \(!askedWords\(\)\) toast\('What was playing is skipped\. Tap again to end the turn\.', true, 3200\); return false; \} return !!act\(\{ type: 'endTurn'/, 'a tap that only hurried the beats says so');
 });
