@@ -1250,7 +1250,10 @@ What was settled while building, and where the build differs from the text above
   share by hand, and that share is then kept when foes or bonus change (`xp.fixed` lists them),
   until `per: { id: null }` gives it back to the engine; loot lines have ids `l1, l2...`, bonus
   lines `b1...`; `edit.loot.add` takes `from` and `to`. A bonus is 0 or more (a penalty is a lower
-  share). An unpublished conclusion is replaced by the next fight's. Publishing records `seen` on
+  share). An unpublished conclusion is never replaced (#2459): what the next fight won or ended has
+  to give is added to it (foes, each counted once; loot, bonus lines and the DM's edits stay; a share
+  set by hand takes the new fight's share on top, unless set to 0), and it takes that fight's `id`
+  only if the party knew of something it gave. A fight with nothing to give leaves it as it is. Publishing records `seen` on
   each foe (whether the party knew of it at that moment), which the players' card and the public
   chronicle use. `skip` sends `conclusionSkipped { fight }`, to players too. `levelReady { id, level }`
   is sent when this publish takes a character's total past a threshold above its level; `level` is
