@@ -514,7 +514,7 @@ function toastClear() {
 }
 // #2142: the foot of the toast is 6 px over the highest thing that stands at the foot of the screen: the die, the lines over it, the join bar, a reaction card.
 function toastStrip(el) {
-  const tops = ['btn-menu', 'turn-end', 'chips', 'hp-note', 'wait-note', 'wait-why', 'lastline', 'join', 'rp'].map((id) => $(id)).filter((x) => x && !x.hidden && x.getClientRects().length)
+  const tops = ['btn-menu', 'turn-end', 'chips', 'hp-note', 'wait-note', 'wait-why', 'lastline', 'join', 'rp', 'ap-ask'].map((id) => $(id)).filter((x) => x && !x.hidden && x.getClientRects().length)
     .map((x) => pageRect(x)).filter((r) => r.height && r.top > innerHeight / 2).map((r) => r.top);       // one in the top half (a phone on its side) is no part of the foot
   if (tops.length) el.style.setProperty('--toast-bottom', `${Math.round(inRoot(innerHeight - Math.min(...tops) + 6, currentK()))}px`); else el.style.removeProperty('--toast-bottom');
 }
