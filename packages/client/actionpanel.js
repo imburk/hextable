@@ -23,7 +23,7 @@ import { LIGHTS } from './shared/content/lights.js';
 import { carriesLight } from './shared/engine/dm.js';
 import { CAST_MINUTES, RITUAL_MINUTES } from './shared/engine/casting.js';
 import { reactionsOf, canReact, WHEN } from './shared/reactions.js';
-import { conditionName, conditionDef, untrainedGear, walksOn, incapacitatedBy } from './shared/modifiers.js';
+import { conditionName, conditionDef, untrainedGear, walksOn, incapacitatedBy, proficientSkills } from './shared/modifiers.js';
 import { shakeParts, partsEndWords } from './shared/durations.js';
 import { SPELLS, MONSTERS, CONTENT, rollLabel } from './shared/content/index.js';
 import { lightAt } from './shared/sight.js';
@@ -1012,12 +1012,12 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
     case 'spells': return [...spellRows(S, e, { mode }), ...againRows(S, e, { mode })];       // #1011: "<Spell> again" (Call Lightning, Sunbeam, Heat Metal)
     case 'heal': return usableFirst([...stabilizeRows(S, e), ...shakeRows(S, e), ...touchHealRows(S, e, spellRows(S, e, { mode }).filter((r) => healsRow(r) || raisesHere(S, r))), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow).map(healLabel)]);
     case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack || r.id.startsWith('climb:')), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
-    case 'defend': return [...std('dodge', 'hide', 'search', 'study', 'aura', 'shield'), ...bonusStd('hide-bonus')];
+    case 'defend': return [...std('dodge', 'hide', 'search', 'study', 'aura', 'shield'), ...helpRows(S, e), ...bonusStd('hide-bonus')];
     case 'use': return [...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('use:')), ...routedUses(S, e, farUseRows(S, e)), ...items().uses.filter((r) => !healsRow(r))];       // #1918: and what is in sight but out of reach, greyed
     case 'features': return featureRows(S, e, { mode }).filter((r) => !healsRow(r));
     case 'companions': return [...cr.features, ...cr.move];
     // Out of a fight there is no Move group: a flyer finds Fly… here, among the first tiles (it is the word a player looks for), and a Water Walker its Go under and Surface; Higher and Lower are under More.
-    case 'explore': return [...std('fly', 'dive', 'surface').map((r) => ({ ...r, grid: true })), ...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('climb:')).map((r) => ({ ...r, grid: true })), ...exploreRows(S, e, { dm, mode, found, dry }), ...farDoorRows(S, e), ...wallRows(S, e, { dry: wallDry, mode }).map((r) => ({ ...r, grid: true })), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
+    case 'explore': return [...std('fly', 'dive', 'surface').map((r) => ({ ...r, grid: true })), ...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('climb:')).map((r) => ({ ...r, grid: true })), ...exploreRows(S, e, { dm, mode, found, dry }), ...helpRows(S, e).map((r) => ({ ...r, grid: true })), ...farDoorRows(S, e), ...wallRows(S, e, { dry: wallDry, mode }).map((r) => ({ ...r, grid: true })), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
     case 'rest': return [...hitDieRows(S, e), ...(dm && S.restOpen && !S.encounter ? [{ id: 'closeRest', kind: 'send', label: 'Close the rest', sub: 'Players stop spending Hit Point Dice', why: '', send: { type: 'closeRest' } }] : []), ...rankExplore(S, e, { dm, mode, found, dry }).filter((r) => r.id === 'shortRest' || r.id === 'longRest')];
     case 'items': { const it = items(); return [...(it.light ? [it.light] : []), ...it.uses]; }
     default: return [];
@@ -1060,6 +1060,28 @@ export function stabilizeRows(S, e) {
       return { id: `stabilize:${t.id}`, kind: 'send', label: `Stabilise ${t.name}`, sub: `A friend is down · Medicine, DC 10${fighting ? '' : ' · a round of time'}`, why, chip: fighting ? CHIP.action ?? 'Action' : '', time: fighting ? 'action' : null, ...(far ? { keep: true, apart: true } : {}),      // a friend out of reach stays in a fight, greyed with the reason (Decision 6)
         send: { type: 'stabilize', actor: e.id, target: t.id } };
     });
+}
+
+// ---------- the Help action (#2445; engine/features.js `help`) ----------
+// In a fight, one row for each enemy within 5 feet to distract (or one greyed row that says none is). Then one "Help with a check" row: a tap asks whom (left out with one ally), then which of `e`'s skills.
+// In a fight each takes the Action; outside one the check costs nothing and there is no distraction. The engine decides; these rows only say why they are greyed (a fight's page then leaves them off, as every greyed row: R29).
+const skillLabel = (id) => id.split('-').map((w) => (w === 'of' ? w : w[0].toUpperCase() + w.slice(1))).join(' ');
+export function helpRows(S, e) {
+  if (!e.pos || e.dead || e.hp <= 0) return [];
+  const fighting = !!S.encounter && inFight(S, e.id), spent = fighting ? blocked(S, e, 'action') : '';
+  const around = Object.values(S.entities).filter((t) => t.id !== e.id && !t.object && t.pos && !t.dead && t.hp > 0 && !t.hidden).sort((a, b) => a.name.localeCompare(b.name));
+  const cost = fighting ? { chip: CHIP.action, time: 'action' } : { chip: '', time: null }, out = [];
+  if (fighting) {
+    const sub = 'An ally\'s next attack on it has Advantage';
+    for (const t of around) if (t.side !== e.side && apart(S, e, t) * FT <= 5 && unblocked(S, e, t)) out.push({ id: `help:foe:${t.id}`, kind: 'send', label: `Help: distract ${t.name}`, sub, why: spent, ...cost, send: { type: 'help', actor: e.id, target: t.id } });
+    if (!out.length) out.push({ id: 'help:distract', kind: 'none', label: 'Help: distract an enemy', sub, why: spent || 'No enemy is within 5 feet.' });
+  }
+  const allies = around.filter((t) => t.side === e.side).map((t) => ({ id: t.id, name: t.name }));
+  if (!allies.length && !fighting) return out;
+  const skills = proficientSkills(S, e).map((id) => ({ id, name: skillLabel(id) }));
+  const none = !allies.length ? 'No ally is here to help.' : !skills.length ? `${e.name} has no skill proficiency to help with.` : '';
+  out.push({ id: 'help:check', kind: 'help', label: 'Help with a check…', sub: 'An ally\'s next check with your skill has Advantage', why: spent || none, ...cost, allies, skills, send: { type: 'help', actor: e.id } });
+  return out;
 }
 
 // ---------- Wake a friend (#1614, DEBT T354; engine/features.js `shakeAwake`) ----------
@@ -1538,6 +1560,7 @@ export function initActionPanel(ctx) {
         if (r.targets?.length || r.upTo > r.level) { picking = picking?.id === r.id ? null : { id: r.id, actor: e.id }; return ctx.render(); }
         return r.aimed ? ctx.armItem(e, r, null, false) : ctx.act(r.send);
       }
+      case 'help': picking = picking?.id === r.id ? null : { id: r.id, actor: e.id }; return ctx.render();
       case 'arm': return ctx.setMode(r.armed ? ctx.move : r.mode);
       case 'again': return ctx.again(e, r.again, r.armed);
       case 'strike': return ctx.openAttack(e, r.attack);
@@ -1570,8 +1593,16 @@ export function initActionPanel(ctx) {
     if (pick && e && !ctx.skipping()) {
       const r = picking && rowOfId(picking.id);
       if (pick.dataset.pickCancel !== undefined || !r) { picking = null; return ctx.render(); }
-      const who = pick.dataset.pick; picking = null;
+      const who = pick.dataset.pick;
+      if (r.kind === 'help') { picking = { ...picking, ally: who }; return ctx.render(); }      // Help with a check: the ally first, then the skill
+      picking = null;
       ctx.act(who === 'self' ? r.send : { ...r.send, target: who });
+      return ctx.render();
+    }
+    const sk = ev.target.closest('[data-help-skill]');
+    if (sk && e && !ctx.skipping()) {
+      const r = picking && rowOfId(picking.id), ally = picking?.ally ?? (r?.allies?.length === 1 ? r.allies[0].id : null); picking = null;
+      if (r && ally) ctx.act({ ...r.send, target: ally, skill: sk.dataset.helpSkill });
       return ctx.render();
     }
     const lv = ev.target.closest('[data-lvl]');
@@ -1630,7 +1661,8 @@ export function initActionPanel(ctx) {
     return `<${tag}${tag === 'button' ? ' type="button"' : ''} class="ap-row${r.armed ? ' armed' : ''}${r.why ? ' off' : ''}${r.far ? ' far' : ''}${tag === 'div' ? ' info' : ''}${r.bad ? ' bad' : ''}${r.dim ? ' dim' : ''}" data-row="${esc(r.id)}"${r.spell && SPELLS[r.spell] ? spellAttrs(r.spell) : ''}${tag === 'button' ? ` aria-disabled="${r.why ? 'true' : 'false'}"` : ''}${r.why ? ` aria-describedby="${wid}"` : ''}>
     <span class="ap-top"><span class="ap-t">${r.sign ? `<span class="ap-sign" aria-hidden="true">${esc(r.sign)}</span> ` : ''}${esc(r.label)}</span>${r.chip ? `<span class="ap-chip">${esc(r.chip)}</span>` : ''}</span>${r.sub || rollLabel(r.roll) ? `<small class="ap-s">${rollTagHtml(r.roll)}${esc(r.sub ?? '')}</small>` : ''}${pipsHtml(r.pips)}${r.why ? `<small class="ap-why" id="${wid}">${esc(r.why)}</small>` : ''}</${tag}>`;
   };
-  const rowsHtml = (list) => list.map((r) => { const on = r.kind === 'item' && picking?.id === r.id; return rowHtml(on ? { ...r, armed: true } : r) + (on ? picker(r, curE) : ''); }).join('');
+  const pickable = (r) => { const on = (r.kind === 'item' || r.kind === 'help') && picking?.id === r.id && !r.why; return rowHtml(on ? { ...r, armed: true } : r) + (on ? picker(r, curE) : ''); };
+  const rowsHtml = (list) => list.map(pickable).join('');
   const listHtml = (head, list) => `${head}<div class="ap-list">${rowsHtml(list)}</div>`;
   // The Move tab's meter: the Speed left this turn.
   const moveHead = (S, e) => {
@@ -1639,12 +1671,19 @@ export function initActionPanel(ctx) {
   };
   const levels = (r) => `<div class="ap-pick" role="group" aria-label="Cast at which level?"><span>Cast at level</span>${Array.from({ length: r.upTo - r.level + 1 }, (_, i) => r.level + i).map((l) =>
       `<button type="button" data-lvl="${l}">${l}${l > r.level ? ` (${r.cost + l - r.level} charges)` : ''}</button>`).join('')}<button type="button" data-pick-cancel>Cancel</button></div>`;
-  const picker = (r, e) => r.upTo > r.level && !r.targets.length ? levels(r) : `<div class="ap-pick" role="group" aria-label="Who is it for?"><span>Give it to</span><button type="button" data-pick="self">${esc(e.name)}</button>${
+  // Help with a check: whom (left out with one ally), then which skill.
+  const helpPicker = (r) => {
+    const ally = picking?.ally ?? (r.allies.length === 1 ? r.allies[0].id : null), name = r.allies.find((a) => a.id === ally)?.name;
+    const ask = name ? `Help ${esc(name)} with` : 'Help whom?';
+    const choices = name ? r.skills.map((k) => `<button type="button" data-help-skill="${esc(k.id)}">${esc(k.name)}</button>`) : r.allies.map((a) => `<button type="button" data-pick="${esc(a.id)}">${esc(a.name)}</button>`);
+    return `<div class="ap-pick" role="group" aria-label="${ask}"><span>${ask}</span>${choices.join('')}<button type="button" data-pick-cancel>Cancel</button></div>`;
+  };
+  const picker = (r, e) => r.kind === 'help' ? helpPicker(r) : r.upTo > r.level && !r.targets.length ? levels(r) : `<div class="ap-pick" role="group" aria-label="Who is it for?"><span>Give it to</span><button type="button" data-pick="self">${esc(e.name)}</button>${
       r.targets.map((t) => `<button type="button" data-pick="${esc(t.id)}">${esc(t.name)}${t.down ? ' (down)' : ''}</button>`).join('')}<button type="button" data-pick-cancel>Cancel</button></div>`;
   // Explore (Decision 6): the four verbs in one row, Lead's second line, a friend who is down, then the tiles and More.
   const verbHtml = (r) => `<button type="button" class="ap-row ap-verb${partyVerb(r.id) ? ' ap-party' : ''}${r.armed ? ' armed' : ''}${r.why ? ' off' : ''}" data-row="${esc(r.id)}" aria-disabled="${r.why ? 'true' : 'false'}"${r.why ? ` aria-describedby="ap-w-${esc(r.id)}"` : ''}><span class="ap-t">${esc(r.label)}</span>${r.why ? `<small class="ap-why" id="ap-w-${esc(r.id)}">${esc(r.why)}</small>` : `<small class="ap-s">${esc(r.sub ?? '')}</small>`}</button>`;
   const lineHtml = (r) => `<div class="ap-lead2"><span>${esc(r.text)}</span> <button type="button" class="ap-row${r.why ? ' off' : ''}" data-row="${esc(r.id)}" aria-disabled="${r.why ? 'true' : 'false'}">${esc(r.label)}</button></div>`;
-  const exploreHtml = (list) => `<div class="ap-verbs" role="group" aria-label="Explore">${list.filter((r) => r.verb).map(verbHtml).join('')}</div>${list.filter((r) => r.line).map(lineHtml).join('')}${list.some((r) => r.top) ? `<div class="ap-list ap-friend">${list.filter((r) => r.top).map(rowHtml).join('')}</div>` : ''}<div class="ap-grid">${list.filter((r) => r.grid && !r.verb && !r.line && !r.top).map(rowHtml).join('')}</div>${list.some((r) => !r.grid && !r.verb && !r.line && !r.top) ? `<details class="ap-more"${moreOpen ? ' open' : ''}><summary>More</summary><div class="ap-list">${list.filter((r) => !r.grid && !r.verb && !r.line && !r.top).map(rowHtml).join('')}</div></details>` : ''}`;
+  const exploreHtml = (list) => `<div class="ap-verbs" role="group" aria-label="Explore">${list.filter((r) => r.verb).map(verbHtml).join('')}</div>${list.filter((r) => r.line).map(lineHtml).join('')}${list.some((r) => r.top) ? `<div class="ap-list ap-friend">${list.filter((r) => r.top).map(rowHtml).join('')}</div>` : ''}<div class="ap-grid">${list.filter((r) => r.grid && !r.verb && !r.line && !r.top).map(pickable).join('')}</div>${list.some((r) => !r.grid && !r.verb && !r.line && !r.top) ? `<details class="ap-more"${moreOpen ? ' open' : ''}><summary>More</summary><div class="ap-list">${list.filter((r) => !r.grid && !r.verb && !r.line && !r.top).map(rowHtml).join('')}</div></details>` : ''}`;
 
   // The Spells tab: the slot strip (always there, whatever the sort), the sort and filters, Metamagic, then the spells in groups.
   const slotsHtml = (e) => {
@@ -1850,7 +1889,7 @@ export function initActionPanel(ctx) {
       const ctxNow = panelContext(S, e, { mine: my, dm });
       const fly = ctx.flyInfo(e), comp = my ? ctx.comp?.rows(e) ?? null : null, meta = my ? ctx.metamagic?.(e) ?? null : null;
       const inv = itemRows(S, e, { dm, mode });
-      if (picking && (picking.actor !== e.id || !inv.uses.some((r) => r.id === picking.id && !r.why && (r.targets.length || r.upTo > r.level)))) picking = null;
+      if (picking && (picking.actor !== e.id || (picking.id !== 'help:check' && !inv.uses.some((r) => r.id === picking.id && !r.why && (r.targets.length || r.upTo > r.level))))) picking = null;
       const react = reactionState(S, e, { dm });
       const G = groupsFor(S, e, ctxNow, { mode, fly, dm, found: found[0] || found[1], comp, inv, meta, react, dry: ctx.dry, wallDry: ctx.canDry?.() ? ctx.dry : null });
       // A new turn starts on All, and so does another creature's sheet (Decision 5); during a turn the choice stays, through a fold and back.

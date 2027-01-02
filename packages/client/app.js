@@ -120,7 +120,7 @@ import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from '
 import { createDiceWait, aimSpent } from './dicewait.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays, hitRollSource } from './timeline.js';
 import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
-import { initLogView, lineHTML, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent, manualLine, setOffWords } from './logview.js';
+import { initLogView, lineHTML, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent, manualLine, setOffWords, helpLine } from './logview.js';
 import { weaponName as heldName, attackRefusal, reloadRefusal, spareStrike } from './shared/weapons.js';
 import * as LL from './lastline.js';
 import { showSkills, foeFirst, sideFirst, tapSide, needsConfirm } from './pickui.js';
@@ -1226,6 +1226,7 @@ function words(ev) {
     case 'died': return [`${n(ev.id)} dies.`, 'bad'];
     case 'deathSave': return [`${n(ev.id)} rolls a Death Save: ${ev.roll}. ${ev.hp > 0 ? 'Back on their feet with 1 Hit Point!' : ev.dead ? 'Dead.' : ev.stable ? 'Stable.' : `${ev.s} success${ev.s === 1 ? '' : 'es'}, ${ev.f} failure${ev.f === 1 ? '' : 's'}.`}`, ev.dead ? 'bad' : ''];
     case 'std': return [spentWords(S.entities[ev.id], ev) || stdLine(n(ev.id), ev.action)];
+    case 'help': return [helpLine(ev, n)];
     case 'note': return [noteText(ev, n)];
     case 'cond': return [ev.cond === 'prone' ? `${n(ev.id)} is knocked Prone.` : `${n(ev.id)} ${conditionPhrase(ev.cond)}${ev.level ? ` (level ${ev.level})` : ''}.`];
     case 'condEnd': return [ev.cond === 'grappled' ? heldEndText(ev, n) : `${n(ev.id)} no longer ${conditionPhrase(ev.cond)}.`];
@@ -1275,7 +1276,7 @@ function words(ev) {
     }
     case 'check': {
       const fw = findWords(ev), what = fw ? fw.verb : ev.hide ? 'tries to hide' : ev.escape !== undefined ? `tries to break free of ${ev.effect ?? (ev.escape === 'someone' ? 'someone' : n(ev.escape))} (${(ev.skill ?? ev.ability ?? 'a check').replace(/-/g, ' ')})` : ev.what ? `tries: ${ev.what}` : `rolls ${ev.skill ? `${SKILLS[ev.skill].toUpperCase()} (${ev.skill.replace(/-/g, ' ')})` : ev.ability.toUpperCase()}`;
-      const how = ev.mode === 'adv' ? ' with Advantage' : ev.mode === 'dis' ? ' with Disadvantage' : '';
+      const how = ev.mode === 'adv' ? ` with Advantage${ev.why?.includes('Help') ? ' (Help)' : ''}` : ev.mode === 'dis' ? ' with Disadvantage' : '';
       const end = fw ? fw.end : ev.success === true ? ' Success.' : ev.success === false ? ' Failed.' : '';
       // Reliable Talent and the like: `floor` is { name, value, was }; the dice show the real face, the d20 counted as `value`.
       const floor = ev.floor ? ` ${ev.floor.name}: the d20 showed ${ev.floor.was} and counts as ${ev.floor.value}.` : '';

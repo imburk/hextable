@@ -24,11 +24,15 @@ export const GAP = 60;           // minutes of world time that end an Exploring 
 const MAX_ENTRIES = 2500;        // the oldest blocks go when the log is longer than this
 
 // ---- what an event is, for the filters ----
-const COMBAT = new Set(['encounterStart', 'encounterEnd', 'turn', 'joined', 'attack', 'damage', 'heal', 'cast', 'act', 'recharge', 'save', 'down', 'died', 'deathSave', 'std', 'cond', 'condEnd', 'effectStart', 'effectEnd', 'concentration', 'stood', 'tempHp', 'fell', 'countered', 'vanished', 'strikeOption', 'hold', 'holdEnd']);
+const COMBAT = new Set(['encounterStart', 'encounterEnd', 'turn', 'joined', 'attack', 'damage', 'heal', 'cast', 'act', 'recharge', 'save', 'down', 'died', 'deathSave', 'std', 'cond', 'condEnd', 'effectStart', 'effectEnd', 'help', 'concentration', 'stood', 'tempHp', 'fell', 'countered', 'vanished', 'strikeOption', 'hold', 'holdEnd']);
 const LOOT = new Set(['gear', 'conclusion', 'conclusionSkipped', 'levelReady', 'bought', 'sold', 'took', 'quoted', 'jointOpened', 'pledged', 'jointEnded', 'shopShown', 'shopHidden', 'shopClosed', 'goodsRevealed']);
 const TALK = new Set(['say', 'note', 'privateNote', 'checkAsked']);
 // The line for a `std` event (a standard action the engine names): "Brenna uses Dash." The engine also sends one that is not an action
 // but a thing that happened ("reached level 2"), which reads as "Brenna reached level 2."
+// The Help action (#2445): whom it helps and what it gives. `n(id)`: the name this screen shows.
+export const helpLine = (ev, n) => (ev.skill
+  ? `${n(ev.id)} helps ${n(ev.target)}: Advantage on the next ${ev.skill.split('-').map((w) => (w === 'of' ? w : w[0].toUpperCase() + w.slice(1))).join(' ')} check.`
+  : `${n(ev.id)} distracts ${n(ev.target)} (Help): the next attack on it by an ally of ${n(ev.id)} has Advantage.`);
 export const stdLine = (name, action) => (/^reached level \d+$/.test(String(action)) ? `${name} ${action}.` : action === 'Shake awake' ? `${name} shakes a creature awake.` : `${name} uses ${action}.`);
 
 // The line for a `hands` event (docs/specs/hands.md, Decision 10): "Brenna draws their Longsword." `weapon(id, key)` is the name of the weapon a key stands for on that creature, or null (a viewer who is
