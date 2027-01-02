@@ -241,7 +241,14 @@ async function squareEditor(browser, url, label, opts) {
         await chip(page, 'Brenna');
         await frame(...middle(6, 6), 22);
         const s = await ev((c) => window.hextable.R.screenOf({ q: c.q, r: c.r, z: 0 }), inside);
+        // #2455: two squares off, the first tap only shows the way; the same square again walks it.
         await tap(s.x, s.y);
+        await wait(page, () => /ft by the way drawn/.test(document.getElementById('toast').textContent) && !document.getElementById('toast').hidden);
+        await sleep(400);
+        const still = await state(page, (S) => S.entities.fighter.pos);
+        if (still.q !== out.q || still.r !== out.r) throw new Error('the first tap of a long walk moved her');
+        const again = await ev((c) => window.hextable.R.screenOf({ q: c.q, r: c.r, z: 0 }), inside);
+        await tap(again.x, again.y);
         await wait(page, (c) => { const q = window.hextable.state.entities.fighter.pos; return q.q === c.q && q.r === c.r; }, inside, 15000);
       });
     } finally { await ctx.close(); }
