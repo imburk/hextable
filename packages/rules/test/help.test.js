@@ -215,3 +215,81 @@ test("a Help by a creature the party does not know of holds, and nothing a playe
   const sent = JSON.stringify(viewEvents(a.events, s, PAT));
   assert.ok(!/Help/.test(sent), sent);
 });
+
+// Past tam's place in round 2, with tam's turn not taken (the place must not be the last, or the round's own end would end the Help anyway).
+function pastPlace(s) {
+  const at = () => s.encounter.order.findIndex((o) => o.id === "tam");
+  assert.ok(at() < s.encounter.order.length - 1, "someone comes after");
+  while (!(s.encounter.round === 2 && s.encounter.turn > at())) endTurn(s);
+}
+for (const [how, make] of [
+  ["down", (s) => { endTurn(s); Object.assign(s.entities.tam, { hp: 0, death: { s: 0, f: 0 } }); s.entities.tam.cond.unconscious = {}; }],
+  ["dead", (s) => { endTurn(s); Object.assign(s.entities.tam, { hp: 0, dead: true }); }],
+  ["held", (s) => { endTurn(s); ok(apply(s, { type: "stepAway", actor: "tam", how: "hold" }, DM)); }],
+]) {
+  test(`a Help ends when its helper's place passes without a turn: ${how}`, () => {
+    const { s, g } = fight();
+    ok(apply(s, distract(g), DM));
+    make(s);
+    assert.equal(helps(s).length, 1);
+    pastPlace(s);
+    assert.equal(helps(s).length, 0);
+  });
+}
+
+test("a Help stays through the helper's own turn going on at the end of the round (stepping away, `end`)", () => {
+  const { s, g } = fight();
+  ok(apply(s, distract(g), DM));
+  ok(apply(s, { type: "stepAway", actor: "tam", how: "end" }, DM));
+  ok(apply(s, { type: "stepBack", actor: "tam" }, DM));
+  turnOf(s, "tam");
+  assert.equal(s.encounter.round, 1);
+  assert.equal(helps(s).length, 1);
+});
+
+test("a check needs no sight: a Blinded helper, an Invisible ally; a hidden one is still not there", () => {
+  const { s } = table();
+  const help = { type: "help", actor: "tam", target: "bram", skill: "athletics" };
+  s.entities.tam.cond.blinded = {};
+  s.entities.bram.cond.invisible = {};
+  ok(apply(s, help, PAT));
+  s.entities.bram.hidden = true;
+  refused(s, help, /No such creature/, PAT);
+});
+
+for (const sight of ["rooms", "los"]) {
+  test(`distract needs no sight: a foe the party knows of and is sent, which the helper can't see (${sight})`, () => {
+    const { s, g } = fight();
+    s.settings.sight = sight;
+    s.entities.tam.cond.blinded = {};
+    if (sight === "rooms") s.entities[g].cond.invisible = {};
+    assert.ok(playerView(s, PAT).entities[g]?.pos, "where it stands is no secret");
+    ok(apply(s, distract(g), PAT));
+    assert.equal(helps(s).length, 1);
+  });
+}
+
+test("distract: a foe the party does not know of is refused in the same words near, far or nowhere", () => {
+  const { s, g } = fight();
+  s.entities[g].hidden = true;
+  const said = (target) => apply(s, distract(target), PAT).error;
+  const near = said(g);
+  s.entities[g].pos = { q: 6, r: 0, z: 0 };
+  assert.equal(said(g), near);
+  assert.equal(said("zzz"), near);
+});
+
+test("two helpers on one foe: the reason is said once, and both are used", () => {
+  const { s, g } = fight();
+  ok(apply(s, distract(g), DM));
+  s.entities.cara.pos = { q: 0, r: 1, z: 0 };
+  turnOf(s, "cara");
+  if (!helps(s).some((fx) => fx.source === "tam")) assert.fail("tam's Help is gone before cara's turn: pick a seed");
+  ok(apply(s, { type: "help", actor: "cara", target: g }, DM));
+  s.entities.bram.pos = { q: 1, r: -1, z: 0 };
+  s.entities[g].pos = { q: 1, r: 0, z: 0 };
+  turnOf(s, "bram");
+  assert.equal(helps(s).length, 2, "both still stand");
+  assert.deepEqual(swing(s, "bram", g).why, ["Help"]);
+  assert.equal(helps(s).length, 0);
+});

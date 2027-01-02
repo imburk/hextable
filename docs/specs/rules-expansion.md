@@ -4691,7 +4691,8 @@ Data for R12's `spell-materials: track`; no engine code reads it yet. Test: `pac
   proficient in: its own, a stat block's bonus or one lent for a time): a living ally that is up, at any distance. In a fight it takes the Action; outside one it is free.
 - Each is a lasting effect (`fx.help`: `attack` or `check`) with one one-use Advantage modifier, as Guiding Bolt's. The part's `help: { side }` is the engine's read
   of "one of your allies": an attack roll counts only when its maker is on that side and is not the helper (modifiers.js). No new content vocabulary. A passive score is not raised.
-- It ends when used (hit or miss), and at the start of the helper's next turn. A distraction ends with the fight. Out of a fight the check's Help lasts a round of the
+- No sight is asked (the SRD names none): a creature the party knows of that the helper can't see is helped, or distracted within 5 feet. Where it stands is no secret.
+- It ends when used (hit or miss), and when the helper's next turn would start, also where its place passes without a turn (down, dead, held). A distraction ends with the fight. Out of a fight the check's Help lasts a round of the
   world clock, and a helper holds one at a time (a new one replaces it): it costs nothing there, so one creature would otherwise help everybody with everything.
 - The DM ends it as any lasting effect (`endEffect`); so may the helper's controller.
 - Companions that cannot attack can Help. A controlled mount, a thing (Unseen Servant) and a creature with no command cannot: `control` refuses them, as for other actions.

@@ -448,6 +448,11 @@ function tallied(s, ev, fx, p, t, success) {
   if (p.ends.onFails) ON.tallyFail?.(s, ev, fx, p, t);
 }
 
+// The Help action ends when its helper's next turn would start, whether or not a turn is taken there (down, dead, held), and whatever clock it has. Asked by `advanceTurn` (engine/resolve.js) as each place comes round.
+export function helperPlace(s, ev, id) {
+  for (const fx of [...effectsOf(s)]) if (fx.help && fx.source === id) endEffect(s, ev, fx, 'its time ran out');
+}
+
 // A new round began. Effects timed in rounds normally end on their source's turn; this catches
 // those whose source no longer takes turns.
 export function roundStarted(s, ev) {
@@ -509,7 +514,6 @@ function boundary(s, ev, e, kit, when) {
 function boundaryRun(s, ev, e, kit, when) {
   const enc = s.encounter, now = turnKey(s);
   for (const fx of [...effectsOf(s)]) {
-    if (when === 'turnStart' && fx.help && fx.source === e.id) { endEffect(s, ev, fx, 'its time ran out'); continue; }      // the Help action: the helper's next turn, whatever the clock says
     if (when === 'turnStart' && fx.until?.enc === enc?.id && e.id === (fx.until.turn ?? fx.source) && enc.round >= fx.until.round) { expire(s, ev, fx); if (!effectsOf(s).includes(fx)) continue; }
     for (const p of fx.parts) {
       if (p.ended || !p.ends) continue;

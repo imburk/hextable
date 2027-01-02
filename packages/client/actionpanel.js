@@ -1069,17 +1069,17 @@ const skillLabel = (id) => id.split('-').map((w) => (w === 'of' ? w : w[0].toUpp
 export function helpRows(S, e) {
   if (!e.pos || e.dead || e.hp <= 0) return [];
   const fighting = !!S.encounter && inFight(S, e.id), spent = fighting ? blocked(S, e, 'action') : '';
-  const around = Object.values(S.entities).filter((t) => t.id !== e.id && !t.object && t.pos && !t.dead && t.hp > 0 && !t.hidden).sort((a, b) => a.name.localeCompare(b.name));
+  const around = Object.values(S.entities).filter((t) => t.id !== e.id && !t.object && t.pos && !t.dead && t.hp > 0 && !t.hidden).sort((a, b) => shownName(S, a).localeCompare(shownName(S, b)));
   const cost = fighting ? { chip: CHIP.action, time: 'action' } : { chip: '', time: null }, out = [];
   if (fighting) {
     const sub = 'An ally\'s next attack on it has Advantage';
-    for (const t of around) if (t.side !== e.side && apart(S, e, t) * FT <= 5 && unblocked(S, e, t)) out.push({ id: `help:foe:${t.id}`, kind: 'send', label: `Help: distract ${t.name}`, sub, why: spent, ...cost, send: { type: 'help', actor: e.id, target: t.id } });
+    for (const t of around) if (t.side !== e.side && apart(S, e, t) * FT <= 5 && unblocked(S, e, t)) out.push({ id: `help:foe:${t.id}`, kind: 'send', label: `Help: distract ${shownName(S, t)}`, sub, why: spent, ...cost, send: { type: 'help', actor: e.id, target: t.id } });
     if (!out.length) out.push({ id: 'help:distract', kind: 'none', label: 'Help: distract an enemy', sub, why: spent || 'No enemy is within 5 feet.' });
   }
-  const allies = around.filter((t) => t.side === e.side).map((t) => ({ id: t.id, name: t.name }));
+  const allies = around.filter((t) => t.side === e.side).map((t) => ({ id: t.id, name: shownName(S, t) }));
   if (!allies.length && !fighting) return out;
   const skills = proficientSkills(S, e).map((id) => ({ id, name: skillLabel(id) }));
-  const none = !allies.length ? 'No ally is here to help.' : !skills.length ? `${e.name} has no skill proficiency to help with.` : '';
+  const none = !allies.length ? 'No ally is here to help.' : !skills.length ? `${shownName(S, e)} has no skill proficiency to help with.` : '';
   out.push({ id: 'help:check', kind: 'help', label: 'Help with a check…', sub: 'An ally\'s next check with your skill has Advantage', why: spent || none, ...cost, allies, skills, send: { type: 'help', actor: e.id } });
   return out;
 }

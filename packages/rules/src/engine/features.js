@@ -657,7 +657,8 @@ export const handlers = {
   help(s, a, ctx, ev) {
     const e = ent(s, a.actor); control(s, e, ctx);
     const t = typeof a.target === 'string' && Object.hasOwn(s.entities, a.target) ? s.entities[a.target] : fail('No such creature.');
-    ctx.role === 'dm' || (!unknown(s, t) && canSee(s, e, t) !== 'no' && !hiddenFrom(t, e) && !(e.side === 'party' && t.hidden)) || fail('No such creature.');      // as `shakeAwake`: a creature the party does not know of is not there
+    // A creature the party does not know of is not there. The SRD asks no sight of either use ("near enough to assist verbally or physically"; "distract an enemy within 5 feet"), so a known one the helper can't see is helped, or distracted.
+    ctx.role === 'dm' || (!unknown(s, t) && !hiddenFrom(t, e) && !(e.side === 'party' && t.hidden)) || fail('No such creature.');
     confusedOnly(s, e, 'Help');
     up(e) || fail(`${e.name} is down.`);
     able(e);

@@ -51,6 +51,13 @@ test('in a fight: a row for each enemy within 5 feet, and a greyed one that says
   assert.deepEqual(groupIds(s, s.entities.fighter, 'defend'), [], 'the Action is spent: not offered');
 });
 
+test('a companion is named as the log names it', () => {
+  const s = newGame(7), e = s.entities.fighter;
+  const owl = ok(apply(s, { type: 'spawn', monster: 'owl', at: { q: e.pos.q, r: e.pos.r + 2 }, name: 'Hoot' }, DM)).events[0].id;
+  ok(apply(s, { type: 'bond', actor: owl, to: 'fighter', kind: 'familiar' }, DM));
+  assert.equal(helpRows(s, e)[0].allies.find((a) => a.id === owl).name, `${e.name}'s Hoot`);
+});
+
 test('the log says it in plain words', () => {
   const n = (id) => ({ a: 'Tamsin', b: 'Bram', g: 'Goblin' })[id];
   assert.equal(helpLine({ id: 'a', target: 'g' }, n), 'Tamsin distracts Goblin (Help): the next attack on it by an ally of Tamsin has Advantage.');

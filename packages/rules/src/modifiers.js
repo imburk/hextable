@@ -474,7 +474,7 @@ export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
       else if (m.op === 'min') out.min = out.min === null ? value : Math.max(out.min, value);
       else if (m.op === 'max') out.max = out.max === null ? value : Math.min(out.max, value);
       else if (m.op === 'floor') { if (value > (out.floor ?? 0)) { out.floor = value; out.floorBy = src.name; } }
-      else if (m.op === 'advantage') out.advantage.push(reason);
+      else if (m.op === 'advantage') { if (!(src.help && out.advantage.includes(reason))) out.advantage.push(reason); }      // two Helps on one creature are said once (both are used)
       else if (m.op === 'disadvantage') out.disadvantage.push(reason);
       else if (m.op === 'autoFail') out.autoFail = true;
       else if (m.op === 'autoSucceed') out.autoSucceed = true;
