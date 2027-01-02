@@ -23,3 +23,12 @@ test('a save that is still hurt floats one number, "Saved −11", not two drawn 
   assert.deepEqual(floated([save('a', true), cast, dmg('a', 3)]), ['Saved', 'x', '−3'], 'another spell\'s damage is not this save\'s');
   assert.match(readFileSync(join(here, '../app.js'), 'utf8'), /savedFloat\(ctx\.update\.events, ev, f\[1\]\)/);
 });
+
+const { chipStands } = await imp('conclusion.js');
+test('"Rewards waiting" does not stand over the map while a fight is running, and is back after it', () => {
+  const c = { foes: [{ counts: true }], loot: [], xp: { bonus: [], fixed: [], per: {} } }, quiet = { open: false, held: false, fighting: false };
+  assert.equal(chipStands(c, quiet), true);
+  assert.equal(chipStands(c, { ...quiet, fighting: true }), false);
+  assert.equal(chipStands(c, { ...quiet, open: true }), false, 'the card is up');
+  assert.match(readFileSync(join(here, '../conclusion.js'), 'utf8'), /fighting: !!St\.encounter/);
+});

@@ -186,6 +186,9 @@ export function readyHtml(st, c, draw, dm = true) {
 }
 
 // ctx: { act, state(), isDM(), solo(), code(), prefs, userId() }      (#1944: `userId` is who is looking, so only the owner's hero is offered "Ask the DM to level up")
+// Whether the DM's "Rewards waiting. Show" line stands over the map: not while the card is up or held back, not for nothing to give (#2443), and not while a fight is running (#2457): the DM tab
+// still opens the card then, and the line is back when the fight is over.
+export const chipStands = (c, { open, held, fighting }) => !open && !held && !fighting && !nothingToGive(c);
 export function initConclusion(ctx) {
   const wrap = document.createElement('div'); wrap.id = 'cc'; wrap.hidden = true;
   const wait = document.createElement('div'); wait.id = 'cc-wait'; wait.hidden = true; wait.setAttribute('role', 'status');
@@ -357,7 +360,7 @@ export function initConclusion(ctx) {
     if (dmBox) { dmBox.hidden = !pendingDM; $('dm-rewards-open').hidden = !pendingDM; }
     if (!c || c.pending || !calm) { if (!c || c.pending) { wrap.hidden = chip.hidden = true; wrap.textContent = ''; key = ''; document.body.classList.remove('cc-open'); } return; }
     let show = false;
-    if (pendingDM) { show = later !== c.fight; chip.hidden = show || held || nothingToGive(c); }       // #2443: nothing to give, no line; the DM tab still opens the card
+    if (pendingDM) { show = later !== c.fight; chip.hidden = !chipStands(c, { open: show, held, fighting: !!St.encounter }); }       // #2443: nothing to give, no line; the DM tab still opens the card
     else { chip.hidden = true; show = c.published === true && !isSeen(c) && !(doneSolo === c.fight); }
     show = show && !held;
     wrap.hidden = !show; document.body.classList.toggle('cc-open', show);
