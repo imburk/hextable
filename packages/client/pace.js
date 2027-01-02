@@ -134,6 +134,10 @@ export const RUN_TIP_PREF = 'hextable.skipTipTold';
 // #1908 round 2: where the button stands (`#pace-wait`, "…": in the row of chips beside the die, on a desk and on a phone held upright; top right on a short screen, drawer.css) and the menu path as the menu names it
 // (Menu, top left, since the die opens the character; DM tools; Undo and the pace; the "How fast the table plays out what happens" setting).
 export const RUN_TIP = "Monsters' turns taking long? Tap the three dots (…) beside the die to skip them (top right of a phone held sideways). To always play them faster: Menu (top left), DM tools, Undo and the pace, \"How fast the table plays out what happens\".";
+// #2453: the tip never stands over a card that waits for an answer: none is said while one is up, and one already up goes when a question comes. `up(id)` says the page shows that card:
+// the reaction card (the desk's line with "Answer for them" too), the legendary window, typed dice, the rewards, the defeat and an adventure's question.
+export const TIP_CARDS = ['rp', 'lg', 'di', 'cc', 'df', 'ap-ask'];
+export const tipYields = (S, up) => !!(S?.pending || S?.prompt) || TIP_CARDS.some(up);
 export function createRunWatch(now = () => Date.now()) {
   let since = null, pressed = false;
   return {

@@ -119,7 +119,7 @@ import { initClasses, formOf, formName, rememberForm } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createDiceWait, aimSpent } from './dicewait.js';
 import { createTimeline, paceFor, settle, placingSkips, placingStays, hitRollSource } from './timeline.js';
-import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
+import { aiPause, hurryHolds, hurryAtRest, hurrying, diceFrom, skipHurries, autoSends, skipOffered, AI_PAUSE_PREF, createRunWatch, RUN_TIP, RUN_TIP_PREF, tipYields } from './pace.js';      // #1860: the monsters' pause between steps, and a skip that hurries a run of foe turns
 import { initLogView, lineHTML, lineId, kindOf, stdLine, objectLogWords, restLine, sayAs, sayWords, handsLine, fallLine, fellToast, noticeToast, lastLineOwns, askTheDm, undoWords, lastLineEvent, manualLine, setOffWords, helpLine } from './logview.js';
 import { weaponName as heldName, attackRefusal, reloadRefusal, spareStrike } from './shared/weapons.js';
 import * as LL from './lastline.js';
@@ -439,6 +439,9 @@ const runWatch = createRunWatch();
 let runTipSaid = false;
 const runTip = () => {
   if (!S || !T) return;
+  const t = $('toast'), yields = tipYields(S, (id) => { const el = $(id); return !!el && !el.hidden; });
+  if (yields && !t.hidden && t.textContent === RUN_TIP) t.hidden = true;       // #2453
+  if (yields) return;
   if (!runWatch.see({ S, dm: isDM(), sends: !!autoSends(autoNow()), hurry: !!hurry }) || runTipSaid) return;
   runTipSaid = true;      // once a visit, whatever storage says
   if (prefs.get(RUN_TIP_PREF) === true) return;

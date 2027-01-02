@@ -2481,3 +2481,4 @@ A DM whose only screen is a phone. Client and table server; nothing of the rules
 Client only.
 
 - **The last-thing line ends with the fight.** At `encounterEnd` the line goes at once; it no longer stays its minute. What happens after the fight is told as before.
+- **The skip tip yields.** "Monsters' turns taking long?" is not said while a card waits for an answer (a question, the legendary window, typed dice, rewards, defeat), and one already up goes when such a card comes.
