@@ -11,7 +11,7 @@
 import { gridOf, col as cellCol } from './shared/grid.js';
 import { aimableIn, farUseRows, objectUses, oneLeaf, groundRows, TIME_WORDS } from './objectuse.js';
 import { blockerFor, routedUses } from './objectstate.js';
-import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName, creatureType } from './shared/engine.js';
+import { moveOptions, acShown, unblocked, inFight, current, up, blocked, ownerOf, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent, objectName, creatureType, steering } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed, isWeapon, baked, weaponKey } from './shared/imbue.js';
 import { attackRefusal, handsFull, isUnloaded, readiedRefusal, reloadRefusal, weaponChange } from './shared/weapons.js';
@@ -21,6 +21,7 @@ import { readLoot } from './shared/rewards.js';
 import { gearThing } from './shared/market.js';
 import { LIGHTS } from './shared/content/lights.js';
 import { carriesLight } from './shared/engine/dm.js';
+import { CAST_MINUTES, RITUAL_MINUTES } from './shared/engine/casting.js';
 import { reactionsOf, canReact, WHEN } from './shared/reactions.js';
 import { conditionName, conditionDef, untrainedGear, walksOn, incapacitatedBy } from './shared/modifiers.js';
 import { shakeParts, partsEndWords } from './shared/durations.js';
@@ -257,7 +258,7 @@ export function rankExplore(S, e, { dm = false, mode = null, found = false, dry 
   // 8. Rituals: out of a fight the sheet offers "As a Ritual" (the default, no slot) or "With a slot" (#1726); in a fight only the slot cast.
   const rituals = (e.spells ?? []).filter((id) => SPELLS[id]?.def.ritual).map((id) => {
     const sp = SPELLS[id], armed = mode?.kind === 'spell' && mode.id === id;
-    return row({ id: `ritual:${id}`, kind: 'ritual', spell: id, armed, label: sp.name, sub: `Ritual · ${!sp.level ? 'Cantrip' : S.encounter ? 'Slot' : 'no slot, 10 min'}`, roll: sp.roll ?? null, why: spellWhy(S, e, sp) });
+    return row({ id: `ritual:${id}`, kind: 'ritual', spell: id, armed, label: sp.name, sub: `Ritual · ${!sp.level ? 'Cantrip' : S.encounter ? 'Slot' : `no slot, ${ritualTime(sp)}`}`, roll: sp.roll ?? null, why: spellWhy(S, e, sp) });
   });
   // 9. A check, from the sheet's skills.
   const check = row({ id: 'check', kind: 'check', label: 'Check…', sub: 'Skills, on the sheet' });
@@ -583,6 +584,11 @@ export function shieldRow(S, e, row = (r) => r) {
   return row({ id: 'shield', kind: 'send', label: on ? 'Take up Shield' : 'Put Shield away', sub: on ? 'Back in hand: its Armor Class bonus returns' : 'A hand free for a Two-Handed weapon; loses its Armor Class bonus',
     chip: fight ? CHIP.action : CHIP.free, time: fight ? 'action' : 'free', why: fight ? blocked(S, e, 'action', 'utilize') : '', send });
 }
+// A Ritual takes its casting time plus 10 minutes (engine/casting.js), in words: "10 min", "1 h 10 min".
+function ritualTime(sp) {
+  const n = (CAST_MINUTES[sp.time] ?? 0) + RITUAL_MINUTES, h = Math.floor(n / 60);
+  return h ? `${h} h${n % 60 ? ` ${n % 60} min` : ''}` : `${n} min`;
+}
 // A check's bonus as a row shows it (with its space: " +3"), or nothing for a creature whose ability scores the viewer is not sent: a foe held by the party's caster, played on its commanded turn (#1703), is sent its actions and not its scores.
 function skillShown(S, e, skill) { return e.abil ? ` ${signed(skillBonus(S, e, skill))}` : ''; }
 // A foe held by the party's caster is the viewer's on the turn commanded (#1703): the view marks it `commanded` for that player and that turn only (rules view.js, thrallView), as its bond is never sent.
@@ -598,12 +604,14 @@ const hideRow = (S, e, row = (r) => r) => {
 // feet left, rounded down, as the engine's own messages say them (`feetLeft`); hex maps show the number as it is.
 export const feetShown = (S, n) => (S?.map?.grid === 'square' ? Math.floor(n + 1e-6) : n);
 
-// The speed left this turn for the Move tab's meter: { left, max, prone }. `max` is the walking Speed with each Dash added.
+// The speed left this turn for the Move tab's meter: { left, max, prone, mount? }. `max` is the walking Speed with each Dash added.
+// A rider who steers its mount moves on the mount's budget (`budget.mount`), so that is what is shown, with the mount's name.
 export function moveBudget(S, e) {
-  const b = S.encounter?.budget;
+  const m = e.riding && S.encounter?.budget?.mount ? S.entities[e.riding.on] : null, horse = m && current(S) === e.id && steering(S, m)?.id === e.id ? m : null;
+  const b = horse ? S.encounter.budget.mount : S.encounter?.budget;
   if (!b) return null;
-  const base = e.speed ?? b.move, max = Math.max(b.move, base * (1 + (b.dashes ?? 0)));
-  return { left: feetShown(S, b.move), max: feetShown(S, max), prone: !!e.cond?.prone };
+  const who = horse ?? e, base = who.speed ?? b.move, max = Math.max(b.move, base * (1 + (b.dashes ?? 0)));
+  return { left: feetShown(S, b.move), max: feetShown(S, max), prone: !!who.cond?.prone, ...(horse && { mount: horse.name }) };
 }
 
 // The words at a space the pointer is over (player-screen.md, Decision 3): what the walk there costs and what is left after it, "15 ft · 15 left"; a space past the Speed left says how far it is, "Too far: 40 ft".
@@ -1294,7 +1302,7 @@ export function sheetPlan(S, e, G, { filter = 'all', budget = null, mode = null,
     if (id === 'action' && b) return atk > 0 ? { state: 'ready', sub: `${atk} attack${atk === 1 ? '' : 's'} left` } : nAct > 1 ? { state: 'ready', sub: `${nAct} ready` } : nAct === 1 ? { state: 'ready', sub: 'ready' } : { state: 'spent', sub: 'spent' };
     if (id === 'bonus' && b) return b.bonus > 0 ? { state: 'ready', sub: 'ready' } : { state: 'spent', sub: 'spent' };
     if (id === 'reaction' && react) return { state: react, sub: react };
-    if (id === 'move' && b) return { state: b.move >= 5 ? 'ready' : 'spent', sub: `${feetShown(S, b.move)} ft left` };
+    if (id === 'move' && b) { const m = e.riding ? moveBudget(S, e) : null, left = m?.mount ? m.left : feetShown(S, b.move); return { state: left >= 5 ? 'ready' : 'spent', sub: `${left} ft left${m?.mount ? ' (mount)' : ''}` }; }
     return { state: 'none', sub: '' };
   };
   let sections = [], count = 0;
@@ -1627,7 +1635,7 @@ export function initActionPanel(ctx) {
   // The Move tab's meter: the Speed left this turn.
   const moveHead = (S, e) => {
     const m = moveBudget(S, e); if (!m) return '';
-    return `<div class="ap-speed"><span>Speed left <b>${m.left} ft</b>${m.max > m.left ? ` of ${m.max}` : ''}</span><span class="ap-meter" role="presentation"><i style="width:${m.max ? Math.round((m.left / m.max) * 100) : 0}%"></i></span></div><p class="ap-legend">${REACH_LEGEND}</p>${m.prone ? '<p class="ap-why-line">Prone. You stand at the start of your turn, using half your Speed.</p>' : ''}`;
+    return `<div class="ap-speed"><span>${m.mount ? `${esc(m.mount)}'s Speed left` : 'Speed left'} <b>${m.left} ft</b>${m.max > m.left ? ` of ${m.max}` : ''}</span><span class="ap-meter" role="presentation"><i style="width:${m.max ? Math.round((m.left / m.max) * 100) : 0}%"></i></span></div><p class="ap-legend">${REACH_LEGEND}</p>${m.prone ? '<p class="ap-why-line">Prone. You stand at the start of your turn, using half your Speed.</p>' : ''}`;
   };
   const levels = (r) => `<div class="ap-pick" role="group" aria-label="Cast at which level?"><span>Cast at level</span>${Array.from({ length: r.upTo - r.level + 1 }, (_, i) => r.level + i).map((l) =>
       `<button type="button" data-lvl="${l}">${l}${l > r.level ? ` (${r.cost + l - r.level} charges)` : ''}</button>`).join('')}<button type="button" data-pick-cancel>Cancel</button></div>`;

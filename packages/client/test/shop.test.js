@@ -345,3 +345,28 @@ test('a failed haggle is read from what the player is sent, and said with the da
   assert.equal(heard('1').said, '', 'a success leaves no wait');
   assert.equal(heard('40', (t) => t().set('9 GP').action).said, 'No new try until Day 2, HH:MM.', 'an offer that still stands is not "the price stands"');
 });
+
+// #2441: a haggle ask the DM has not answered outlives a reload of the page, and the DM's answer ends it, met live or not.
+test('an unanswered haggle ask is kept for the window and the seat, and dropped once answered', () => {
+  const kept = new Map(), storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  for (const answer of [{ price: '10 GP' }, { check: { skill: 'persuasion', dc: 40 } }]) {
+    kept.clear();
+    const { s, shop } = table();
+    const [ev] = ok(apply(s, SH.askHaggle(seen(s).shop, 'longsword', 'fighter'), PAT)).events;
+    for (const who of [PAT, DM]) {
+      const of = () => (who === DM ? view(s, DM) : view(s, PAT)), id = who === DM ? shop : seen(s).shop.id, at = of();
+      SH.askStore(storage, who.userId).add('k', { shop: id, line: 'longsword', who: 'fighter', skill: ev.skill, mark: SH.answerMark(at.shops.find((x) => x.id === id), 'longsword', 'fighter', at.clock) });
+      const again = SH.askStore(storage, who.userId);                   // the page loaded again
+      again.prune(at.shops, at.clock);
+      assert.equal(again.skill('k'), 'persuasion', 'still asked');
+    }
+    assert.ok(!SH.askStore(storage, 'another-seat').has('k'), 'another table or seat is told nothing of it');
+    ok(apply(s, { type: 'quote', shop, for: 'fighter', line: 'longsword', ...answer }, DM));     // while both pages were away
+    for (const who of [PAT, DM]) {
+      const again = SH.askStore(storage, who.userId), at = view(s, who);
+      again.prune(at.shops, at.clock);
+      assert.ok(!again.has('k'), `answered: ${JSON.stringify(answer)}`);
+    }
+  }
+  const off = SH.askStore(null, 'pat'); off.add('k', {}); assert.ok(off.has('k'), 'with no storage it is kept while the page is');
+});
