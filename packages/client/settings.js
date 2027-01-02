@@ -9,6 +9,7 @@ import { PRESETS, presetId, presetOf, keyList } from './keys.js';
 import { esc } from './esc.js';
 import { SIZES, MARGINS } from './uiscale.js';
 import { asksEnd, END_ASK_PREF } from './firststeps.js';
+import { WALK_FIRST_PREF } from './walkfirst.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -167,6 +168,8 @@ export function initSettings(ctx) {
   $('set-turnsheet').onchange = (ev) => prefs.set('hextable.sheetOnTurn', ev.target.checked);
 
   // #2345: the DM's wide screen opens Turns by itself at a fight's start (app.js `turnsByItself`). On unless this device turns it off.
+  $('set-walkfirst').checked = prefs.get(WALK_FIRST_PREF) !== false;       // #2455: this device's choice (walkfirst.js)
+  $('set-walkfirst').onchange = (ev) => prefs.set(WALK_FIRST_PREF, ev.target.checked);
   $('set-turnorder').checked = prefs.get('hextable.turnsOnFight') !== false;
   $('set-turnorder').onchange = (ev) => prefs.set('hextable.turnsOnFight', ev.target.checked);
 
