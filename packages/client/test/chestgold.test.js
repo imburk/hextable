@@ -64,3 +64,15 @@ test('a turned chest is drawn turned, and a turn rebuilds it', () => {
   const sig = (turn) => outlineSig({ objects: [{ id: 'o', ...(turn && { turn }) }] });
   assert.equal(sig(0), ''); assert.notEqual(sig(60), sig(120));
 });
+
+// #2453: a row of crates looked like a row of levers (both a gold ring and a post).
+test('a standing crate is a wooden box, not the ring and post a lever has', () => {
+  const crate = drawn('crate', 'standing'), lever = drawn('lever', 'up');
+  assert.ok(crate.x[1] - crate.x[0] > 0.8 && crate.z[1] - crate.z[0] > 0.8, 'wide');
+  assert.ok(crate.y[1] - crate.y[0] < 0.75 && lever.y[1] - lever.y[0] > crate.y[1] - crate.y[0], 'and squatter than a lever');
+  assert.ok(lever.x[1] - lever.x[0] <= 1.01);
+  const yellow = ({ b }) => Array.from({ length: b.count }, (_, i) => i).some((i) => Math.abs(b.d[i * 10 + 6] - 0.8) < 0.01 && Math.abs(b.d[i * 10 + 8] - 0.3) < 0.01);
+  assert.equal(yellow(lever), true);
+  assert.equal(yellow(crate), false, 'none of the lever\'s yellow');
+  assert.deepEqual(crate.marks.at(-1).tag, { k: 'object', id: 'o' });
+});
