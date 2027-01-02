@@ -604,7 +604,7 @@ function panelPage(t, { solo = false, game: s = game(), module = mod } = {}) {
   t.after(() => { globalThis.document = had; });
   mount.contains = (x) => !!x;
   const page = { mount, s, sent: [] };
-  const AP = P.initAdventurePanel({ mount, state: () => page.s, isDM: () => true, act: (a) => { page.sent.push(a); page.s = send(page.s, a); }, transport: () => ({ solo }), monsters: () => CONTENT.monsters });
+  const AP = P.initAdventurePanel({ mount, state: () => page.s, isDM: () => true, act: (a) => { page.sent.push(a); page.s = send(page.s, a); }, transport: () => ({ solo }), monsters: () => CONTENT.monsters, aim: () => { page.aimed = (page.aimed ?? 0) + 1; } });
   AP.copies.set('flooded-mill', { hash, manifest: module.manifest, data: module.data });
   page.AP = AP;
   page.sync = () => AP.sync(page.s);
@@ -718,6 +718,81 @@ test('#2078: Start the fight on a staged encounter takes its room only: a staged
   assert.ok(s.encounter.apart.includes(guard.id));
   assert.ok(!P.foesOut(s).some((g) => g.ids.includes(guard.id)), 'and the card does not offer it');
   if (plain.encounter.arena[`${guard.pos.q},${guard.pos.r}`]) assert.ok(plain.encounter.order.some((o) => o.id === guard.id), 'where the plain call would have taken it');
+});
+
+// ---------- Call for initiative beside a staged encounter (#2463) ----------
+// The goblins staged in the loft, not shown to the players; the party in the yard under it. `spot` is ground beside the party.
+function beside() {
+  let s = game();
+  s = send(s, fillStage(s, { 'flooded-mill': mod }, { type: 'stage', encounter: 'flooded-mill/loft-goblins' }));
+  const gobs = P.encounterState(s, 'flooded-mill', 'loft-goblins').ids, hero = Object.values(s.entities).find((e) => e.kind === 'pc' && e.side === 'party');
+  const mods = [{ alias: 'flooded-mill', mod, rec: s.campaign.modules['flooded-mill'] }];
+  return { s, gobs, mods, spot: { q: hero.pos.q + 3, r: hero.pos.r + 1 } };       // between the party and the loft: all of them within the call's arena
+}
+const inYard = (s, id) => { const taken = new Set(Object.values(s.entities).filter((e) => e.pos).map((e) => `${e.pos.q},${e.pos.r}`)); s.entities[id].pos = { ...regionCells(s, 'yard').find((c) => !taken.has(`${c.q},${c.r}`)) }; };
+const name = mod.data.encounters.find((e) => e.id === 'loft-goblins').name;
+
+test('#2463: a call beside a staged encounter the players have not been shown asks, naming it and how many would be left out; the staged start takes them', () => {
+  const { s, gobs, mods, spot } = beside();
+  const ask = P.callAsk(s, mods, spot);
+  assert.ok(ask, 'asked');
+  assert.equal(ask.n, gobs.length);
+  assert.ok(ask.words.startsWith(`${name}: ${gobs.length} foes would be left out, where the players have not been shown. Starting shows `), ask.words);
+  assert.deepEqual(ask.fights.map((f) => f.key), ['flooded-mill/loft-goblins'], 'the rats down in the cellar are shown to nobody either, but are not of this fight');
+  assert.deepEqual(ask.step, P.stagedFight(s, ask.fights).step, 'the staged card\'s own start');
+  const plain = send(structuredClone(s), { type: 'startEncounter', center: spot });
+  assert.equal(gobs.filter((id) => !plain.encounter.order.some((o) => o.id === id)).length, ask.n, 'the count is what the call does leave out');
+  const staged = send(structuredClone(s), ask.step);
+  assert.ok(gobs.every((id) => staged.encounter.order.some((o) => o.id === id)), 'and the offered start takes them all');
+});
+
+test('#2463: one in the open is taken by the call and is not counted', () => {
+  const { s, gobs, mods, spot } = beside();
+  inYard(s, gobs[0]);
+  const ask = P.callAsk(s, mods, spot);
+  assert.equal(ask.n, gobs.length - 1);
+  const plain = send(structuredClone(s), { type: 'startEncounter', center: spot });
+  assert.deepEqual(gobs.filter((id) => plain.encounter.order.some((o) => o.id === id)), [gobs[0]]);
+});
+
+test('#2463: no question where nothing staged would be left out, none about an encounter far off, none in a fight', () => {
+  const { s, gobs, mods, spot } = beside();
+  assert.equal(P.callAsk(s, mods, { q: spot.q + 40, r: spot.r }), null, 'far off');
+  assert.equal(P.callAsk(s, [], spot), null, 'no module');
+  const shown = structuredClone(s);
+  shown.map.regions.find((r) => r.id === 'loft').revealed = true;
+  assert.equal(P.callAsk(shown, mods, spot), null, 'the room shown: the call takes the hidden ones itself');
+  // Not hidden, and no foe the party can know of: the call puts them in the order unseen (#1749).
+  const open = structuredClone(s);
+  for (const id of gobs) open.entities[id].hidden = false;
+  assert.equal(P.callAsk(open, mods, spot), null);
+  const dead = structuredClone(s);
+  for (const id of gobs) dead.entities[id].dead = true;
+  assert.equal(P.callAsk(dead, mods, spot), null, 'none living');
+  assert.equal(P.callAsk(send(structuredClone(s), { type: 'startEncounter', center: spot }), mods, spot), null, 'a fight is on');
+});
+
+test('#2463: the card asks once, with three answers; each does what it says', (t) => {
+  const { s, spot } = beside();
+  const page = panelPage(t, { game: s });
+  assert.equal(page.AP.askCall({ q: spot.q + 40, r: spot.r }), false, 'far off: the call goes as it is');
+  assert.equal(page.AP.askCall(spot), true);
+  assert.match(page.card(), /would be left out[\s\S]*data-do="call-go"[^>]*>Start that fight<[\s\S]*data-do="call-without"[^>]*>Start without them<[\s\S]*data-do="call-back"[^>]*>Back</);
+  assert.deepEqual(page.sent, [], 'nothing is sent before the DM answers');
+  page.tap('call-back', {});
+  assert.equal(page.aimed, 1, 'Back: the tap on the map is armed again');
+  assert.doesNotMatch(page.card(), /would be left out/);
+  assert.deepEqual(page.sent, []);
+  page.AP.askCall(spot);
+  const want = P.callAsk(page.s, [{ alias: 'flooded-mill', mod, rec: page.s.campaign.modules['flooded-mill'] }], spot).step;
+  page.tap('call-go', {});
+  assert.deepEqual(page.sent, [want]);
+  page.sync();
+  assert.doesNotMatch(page.card(), /would be left out/, 'the card goes with the fight');
+  const other = panelPage(t, { game: beside().s });
+  other.AP.askCall(spot);
+  other.tap('call-without', {});
+  assert.deepEqual(other.sent, [{ type: 'startEncounter', center: spot }]);
 });
 
 test('a retired module has no marks on the map', () => {

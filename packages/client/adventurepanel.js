@@ -4,6 +4,7 @@
 // and players are sent nothing of it: this panel is drawn for the DM alone and no frame of a module is ever sent to a player.
 //
 //   const AP = initAdventurePanel({ mount, state, isDM, act, busy, toast, transport, monsters, show });
+//   AP.askCall(hex)  "Call for initiative" tapped there: true when the DM is asked first (a staged encounter would be left out); `aim()` arms the tap again (Back)
 //   show(spot, id)   look at a place of the map in play (`spot` from `rowPlaces`), selecting creature `id` if given      AP.back()   the row Show on the map was tapped on, again
 //   AP.sync(S)       after every update       AP.saidAloud()   the opening is being said by the host       AP.describe(ev)   a log line for the events of a module, or null       AP.feed(msg)   a {t:'modules'} or {t:'module'} frame
 //
@@ -407,6 +408,35 @@ export function noStartWords(s, fights) {
   if (!fights.flatMap((f) => f.ids).some((id) => { const e = s.entities?.[id]; return e && !e.dead && e.pos; }) || !partyOf(s).length) return '';
   return `Start the fight shows when a hero on the foes' level is within ${NEAR * 5} ft of a foe${fights.some((f) => f.rooms.length) ? ' or in their room' : ''}.`;
 }
+// ---------- Call for initiative beside a staged encounter (#2463) ----------
+// The DM's own call (`startEncounter` on the tapped `spot`, no encounter named) leaves out a creature standing where the party has not been shown. This says what it would leave behind, so the DM is asked first:
+// the encounters with a living foe within NEAR cells of the spot and one or more foes it would not take. `mods`: as `entering`. -> { fights, step, n, words }, or null where there is nothing to ask: nothing
+// staged near would be left out, or the staged start is not to be had (`stagedFight`: no hero near enough, or on its level). `step` is the staged card's own start. A hidden creature where the party has been shown is taken by
+// the call (engine/resolve.js `startEncounter`), and so is one not hidden by the DM when the call finds no foe the party can know of (#1749): neither is left out.
+export function callAsk(s, mods, spot) {
+  if (!s?.map || s.map.holding || s.encounter || !spot) return null;
+  const G = gridOf(s.map), unseen = (c) => unseenCreature(s.map, c, (x) => aloft(s, x)), inArena = (c) => G.dist(spot, c.pos) <= ARENA_RADIUS;
+  const known = Object.values(s.entities ?? {}).some((c) => c?.side === 'foe' && !c.dead && !c.melded && c.pos && inArena(c) && !unseen(c));
+  const fights = [], names = [];
+  let n = 0;
+  for (const { alias, mod, rec } of mods) {
+    if (rec?.status === 'retired') continue;
+    for (const e of itemsOf(mod, rec, 'encounters')) {
+      const ids = encounterState(s, alias, e.id).ids, foes = ids.map((id) => s.entities[id]).filter((c) => c.side === 'foe' && !c.melded && c.pos);
+      if (!foes.some((c) => G.dist(spot, c.pos) <= NEAR)) continue;
+      const left = foes.filter((c) => unseen(c) && (known || c.hidden || !inArena(c)));
+      if (!left.length) continue;
+      const f = { key: `${alias}/${e.id}`, rooms: encounterRooms(s, e), ids };
+      if (!stagedFight(s, [f]).plan) continue;       // no hero near it or on its level (the cellar under the yard): not a fight from here
+      n += left.length;
+      names.push(encounterName(e));
+      fights.push(f);
+    }
+  }
+  const step = fights.length ? stagedFight(s, fights).step : null;
+  if (!step) return null;
+  return { fights, step, n, words: `${andList(names)}: ${n} ${n === 1 ? 'foe' : 'foes'} would be left out, where the players have not been shown. ${startAsk(s, fights)}`.trim() };
+}
 // The rooms an encounter of a module is in, as the module says (its `region`, and the region each of its creatures is placed in), kept to the regions of the map in play.
 export const encounterRooms = (s, e) => [...new Set([e?.region, ...list(e?.creatures).map((c) => c?.at?.region)].filter((x) => typeof x === 'string' && list(s?.map?.regions).some((r) => r?.id === x)))];
 
@@ -584,7 +614,7 @@ export function strayTaps(win, map) {
     if (ev.timeStamp - s.at < 600) map.tapAt(s.x, s.y, s.pointer);       // a long press is no tap on the map either
   }, true);
 }
-export function initAdventurePanel({ mount, state, isDM, act, busy = () => false, toast = () => {}, transport = () => null, monsters = () => ({}), show = () => {}, prefs = null, onMarks = () => {}, quiet = () => false, stable: stableMount = null, map = null, openBox = () => {} }) {
+export function initAdventurePanel({ mount, state, isDM, act, busy = () => false, toast = () => {}, transport = () => null, monsters = () => ({}), show = () => {}, prefs = null, onMarks = () => {}, quiet = () => false, stable: stableMount = null, map = null, openBox = () => {}, aim = () => {} }) {
   if (map) strayTaps(window, map);
   const copies = new Map();            // alias -> { hash, manifest, data }
   heldCopies = copies;
@@ -596,7 +626,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   const marksOn = () => { try { return prefs?.get('hextable.placeMarks') !== false; } catch { return true; } };
   const loading = new Set();
   let last = '', queue = [], pump = null, S = null, dirty = false, pendingShow = null;
-  const watch = { asking: null, asked: new Set(), asks: [], based: null, fight: null, waits: [], waived: new Set() };       // the entry prompt (#1810): what was asked, what waits on the DM, whether the page's first look is taken; the foes a fight began without (#1814): the fight seen, the groups, the ones the DM let go
+  const watch = { asking: null, asked: new Set(), asks: [], based: null, fight: null, waits: [], waived: new Set(), called: null };       // called (#2463): the spot of a call for initiative that waits on the DM's answer. The entry prompt (#1810): what was asked, what waits on the DM, whether the page's first look is taken; the foes a fight began without (#1814): the fight seen, the groups, the ones the DM let go
   const T = () => transport();
   const solo = () => !!T()?.solo;
 
@@ -873,7 +903,30 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     offered = alias;
     return { ...o, alias };
   }
+  // The modules this table's copies are in for, as `entering` reads them.
+  const modsHeld = () => Object.entries(S?.campaign?.modules ?? {}).flatMap(([alias, r]) => (isRec(r) && !r.missing && copies.get(alias) ? [{ alias, mod: copies.get(alias), rec: r }] : []));
+  // #2463: what the question of `watch.called` is about now, or null: it goes with the fight, the map, or what it was about.
+  function calledNow() {
+    const c = watch.called, out = c && isDM() && S?.map?.from === c.from ? callAsk(S, modsHeld(), c.spot) : null;
+    if (!out) watch.called = null;
+    return out;
+  }
+  // "Call for initiative" tapped on `spot`: true when the DM is asked first (and nothing is to be sent), false when the call goes as it is.
+  function askCall(spot) {
+    watch.called = S && spot ? { spot, from: S.map?.from } : null;
+    const asked = !!calledNow();
+    drawAsk();
+    return asked;
+  }
   function drawAsk() {
+    const called = calledNow();
+    if (called) {
+      const key = `call|${called.words}`;
+      if (card.dataset.key !== key || card.hidden) { card.innerHTML = `<p>${esc(called.words)}</p><div class="row">${btn('Start that fight', 'data-do="call-go"')}${btn('Start without them', 'data-do="call-without"', 'quiet')}${btn('Back', 'data-do="call-back"', 'quiet')}</div>`; card.dataset.key = key; }
+      card.setAttribute('aria-label', 'Call for initiative');
+      card.hidden = false;
+      return;
+    }
     const f = followNow(), first = S ? openingNow() : null;
     if (f) {
       // #2248: the next step after Open, where the DM is looking. The card is the DM's alone, so the players hear the text only when it is read.
@@ -921,7 +974,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   let begunSeen = null, said = false;
   const begunIn = (s) => Object.entries(s?.campaign?.modules ?? {}).filter(([, r]) => isRec(r) && (r.begun ?? null) !== null).map(([a]) => a);
   // Another table or another game in the same page (app.js, its first state): what was begun there is as it is, and nothing is asked of it.
-  function fresh(s) { S = s; begunSeen = new Set(begunIn(s)); follow = null; said = false; over.clear(); offered = null; }
+  function fresh(s) { S = s; begunSeen = new Set(begunIn(s)); follow = null; said = false; over.clear(); offered = null; watch.called = null; }
   function atBegin() {
     const now = begunIn(S);
     if (begunSeen === null) { begunSeen = new Set(now); return; }
@@ -946,6 +999,14 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   }
   card.addEventListener('click', (ev) => {
     const b = ev.target.closest('button[data-do]'), a = watch.asks[0];
+    if (b && isDM() && S && b.dataset.do.startsWith('call-')) {       // #2463: the card goes when the fight is on, so a step that was refused leaves it standing
+      const c = calledNow();
+      if (c && b.dataset.do === 'call-go') return void go([c.step]);
+      if (c && b.dataset.do === 'call-without') return void go([{ type: 'startEncounter', center: watch.called.spot }]);
+      watch.called = null;
+      drawAsk();
+      return void (c && aim());
+    }
     if (b && isDM() && S && b.dataset.do.startsWith('first')) {
       const o = openingNow();
       if (o && b.dataset.do === 'first') {
@@ -1161,5 +1222,5 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   }
   // The words a map object adds for the DM where a cell place is its cell (Decision 5): "A torn ledger page is found here", or null.
   const foundAt = (level, q, r) => marksNow.find((x) => x.cell && x.level === level && x.q === q && x.r === r)?.found ?? null;
-  return { sync, describe, feed, fresh, saidAloud, back, copies, openPlace, marks: () => marksNow.filter((x) => !x.far), foundAt };       // `foundAt` reads every level's: a thing may be seen further off than a mark is drawn
+  return { sync, describe, feed, fresh, saidAloud, askCall, back, copies, openPlace, marks: () => marksNow.filter((x) => !x.far), foundAt };       // `foundAt` reads every level's: a thing may be seen further off than a mark is drawn
 }
