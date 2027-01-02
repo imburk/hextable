@@ -16,7 +16,7 @@ import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeed
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, litWall, wallOk, strayWords } from './hitwall.js';
 import { initNextTarget, visibleRect, inView, outOfView, nextTake, fightLookIds, bodyBox } from './nexttarget.js';       // #1765, #1823; #2084; #2249
-import { floatDelay } from './labels.js';       // #2084: numbers over one creature spaced out
+import { floatDelay, ownHeroes } from './labels.js';       // #2084: numbers over one creature spaced out
 import { foeWords, nobodyWords, outOfReach, featureWords, DIE_HELP, dieHelp, TURN_HELP, foldAnswered, provokeWords, saveHow, foeHow, counterWords, TAP_WORDS, playingTapWords, doubtWords, doubtGo, allDarts, dartWords, tappable, strikeFollows, goneWords, spentCoinWords, stillHeld, hearFalls, pitWords, ofThisFight, whoJoins, cannotWords, saysDark, darkAttack, darkAttackWords, nightWords, dmTurnWords, dmStrikeWords, ringQuiet, restSaid } from './hints.js';       // #1750, #1820, #1884, #1910, #2095, #2108, #2137, #2249
 import { floorOfFriend, foeUnderFinger, markUnder, nameMay, takeName } from './tilepick.js';       // #1820, #1823, #1881, #1935
 import { nameDoubt, tagDoubt, labelBehind, headOverFloor } from './tilepick.js';       // #1884, #1913
@@ -2460,7 +2460,7 @@ function refresh() {
   }
 
   // selected creature card
-  const hl = { selected: selId, turn: enc ? cur : null };
+  const hl = { selected: selId, turn: enc ? cur : null, own: ownHeroes(S, { dm: isDM() || !!T.solo, mine }) };
   reachMemo = null;
   let hint = '', go = false, multi = null;
   let coverSaid = '';       // #2290: the spell's line whose cover list a phone folds

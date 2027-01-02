@@ -1,7 +1,7 @@
 // Which name labels keep their name where they would overlap (#1845, labels.js): who keeps it, the margin before a name returns, the order.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keepNames, numberOf, shortRect, tierOf, meets, MARGIN, TIER, leadWords } from '../labels.js';
+import { keepNames, numberOf, shortRect, shortNames, heroColours, HERO_COLOURS, ownHeroes, tierOf, meets, MARGIN, TIER, leadWords } from '../labels.js';
 
 const at = (x, y = 0, w = 60, h = 14) => ({ x, y, w, h });
 const it = (id, name, extra = {}) => ({ id, tier: TIER.rest, dist: 10, name, pill: null, named: true, pilled: true, ...extra });
@@ -272,4 +272,44 @@ test('#2446: a label showing its number keeps it against one only a little neare
 test('#2446: a creature\'s own number does not take its own level pill', () => {
   const pill = at(68, 16, 40, 14);       // right under g2's number, clear of g1's name
   assert.equal(keepNames([it('g1', at(0), { dist: 1 }), numbered('g2', 45, '2', { pill, pilled: false })]).pills.has('g2'), true);
+});
+
+// ---------- heroes apart (#2450) ----------
+const pc = (id, name, extra = {}) => [id, { id, name, side: 'party', kind: 'pc', ...extra }];
+const table = (...list) => ({ entities: Object.fromEntries(list) });
+
+test('a hero\'s short form is the first word of its name, and two heroes never show the same', () => {
+  const S = table(pc('a', 'Ana Brightwater'), pc('b', 'Bram Stone'), pc('c', 'bram the Small'), pc('d', 'Moss'), pc('e', 'Moss Reed'),
+    ['g', { id: 'g', name: 'Goblin Warrior 2', side: 'foe', kind: 'monster' }], ['w', { id: 'w', name: 'Old Wolf', side: 'party', kind: 'npc' }]);
+  assert.deepEqual([...shortNames(S)], [['a', 'Ana']], 'shared first words give none; foes and companions are not heroes');
+  S.away = { f: { node: 'n', record: { name: 'Ana Vell', side: 'party', kind: 'pc' } } };
+  assert.equal(shortNames(S).size, 0, 'a hero kept elsewhere counts');
+});
+
+test('a word\'s short rectangle is as wide as it was measured, no wider than the name', () => {
+  assert.deepEqual(shortRect(at(100, 20, 60, 14), 'Ana', 24), { x: 118, y: 20, w: 24, h: 14 });
+  assert.equal(shortRect(at(0, 0, 20, 14), 'Maximiliana', 90).w, 20);
+});
+
+test('each hero has a colour of its own, which a hero who joins later does not change', () => {
+  const S = table(pc('fighter', 'Brenna'), pc('wizard', 'Tavin'), pc('pc12', 'Ana'));
+  const before = heroColours(S);
+  assert.equal(new Set(before.values()).size, 3);
+  assert.equal(new Set(HERO_COLOURS).size, HERO_COLOURS.length);
+  S.entities = Object.fromEntries([pc('pc100', 'Zed'), pc('pc13', 'Moss'), ...Object.entries(S.entities)]);
+  const after = heroColours(S);
+  for (const [id, hue] of before) assert.equal(after.get(id), hue, id);
+  assert.equal(new Set(after.values()).size, 5);
+});
+
+test('a player\'s own hero is marked among others, never for the DM or where every hero is theirs, and keeps its name over another\'s', () => {
+  const S = table(pc('a', 'Ana'), pc('b', 'Bram'));
+  assert.deepEqual(ownHeroes(S, { mine: (e) => e.id === 'b' }), ['b']);
+  assert.deepEqual(ownHeroes(S, { dm: true, mine: () => true }), []);
+  assert.deepEqual(ownHeroes(S, { mine: () => true }), []);
+  const hl = { own: ['b'] };
+  assert.equal(tierOf('b', hl), TIER.yours);
+  assert.ok(TIER.yours > TIER.selected && TIER.yours < TIER.lit);
+  assert.equal(tierOf('b', hl, true), TIER.dead);
+  assert.deepEqual(names([it('a', at(0), { tier: tierOf('a', hl), dist: 1 }), it('b', at(5), { tier: tierOf('b', hl), dist: 9 })]), ['b']);
 });
