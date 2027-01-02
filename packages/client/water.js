@@ -50,6 +50,36 @@ export function levelOf(map, sel) {
   const floor = Math.min(...floors), water = wet.length ? Math.max(...wet.map((t) => topOf(level, t))) : null;
   return { floor, high: Math.max(...floors), water, start: water ?? floor };
 }
+// #2461: the water standing on the map, one body for each level and surface height: [{ level, surface, cells }].
+export function standingWater(map) {
+  const out = new Map();
+  for (const level of map?.levels ?? []) for (const [k, t] of Object.entries(level.tiles ?? {})) {
+    if (t.t !== 'water' || !depthOk(t.depth)) continue;
+    const surface = topOf(level, t), id = `${level.id} ${surface}`;
+    if (!out.has(id)) out.set(id, { level: level.id, surface, cells: [] });
+    out.get(id).cells.push(k);
+  }
+  return [...out.values()];
+}
+const heights = (bodies) => [...new Set(bodies.map((b) => b.surface))].sort((a, b) => a - b);
+// The choice the section starts with: the map's water when it is all one body that fits in one change. Marked `auto`: picking on the map starts afresh. -> sel or null
+export function startSel(map) {
+  const [body, ...more] = standingWater(map);
+  return body && !more.length && body.cells.length <= MAX_CELLS ? { level: body.level, cells: body.cells, region: '', auto: true } : null;
+}
+// The heights the form starts with: the water on the chosen cells, else the one height beside them, else the one height on the map; "to" is one step of `by` (5 ft) past it. -> { surface, to } or null
+export function formDefaults(map, sel, by = 5) {
+  const lv = levelOf(map, sel), one = (list) => (list.length === 1 ? list[0] : null);
+  const surface = lv?.water ?? (lv ? one(waterBeside(map, sel, Infinity).surfaces) : null) ?? one(heights(standingWater(map)));
+  return surface === null ? null : { surface, to: surface + Math.sign(by) * 5 };
+}
+// With no cells chosen: how the DM picks the water, where the section cannot choose it. '' where all the water stands at one height on one level.
+export function chooseWords(map) {
+  const bodies = standingWater(map), at = heights(bodies);
+  if (!bodies.length) return 'No water stands on this map: choose cells with "Pick on the map" or a room by name, then type the height.';
+  if (bodies.length === 1) return '';
+  return `Water stands ${at.length === 1 ? `at ${at[0]} ft on more than one level` : `at ${listed(at)} ft`}: pick one of them with "Pick on the map" or a room by name.`;
+}
 // The same in words, for the line under the count of cells: "Their floor is at -140 ft; no water stands on them."
 export const levelText = (lv) => (!lv ? '' : `Their floor is ${lv.floor === lv.high ? `at ${lv.floor} ft` : `from ${lv.floor} to ${lv.high} ft`}; ${lv.water === null ? 'no water stands on them' : `the water stands at ${lv.water} ft`}.`);
 // What the tide as typed would do, before it is sent: where it starts, where it stops, how far that is and how many rounds, and how deep the water is at the end. `to` and `from` are heights
@@ -164,13 +194,15 @@ export function tideWords(ev, { S, heroes = [], dm = false }) {
 }
 
 export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, dmLevel }) {
+  const touched = new Set();      // #2461: the height fields the DM has typed in on this map: never filled over
+  let seenMap = null, filledMap = null;
   let sel = { level: null, cells: [], region: '' }, picking = false, said = '', sentAt = 0, sentCells = 0, typed = 'to';
   const host = document.getElementById('dm-water');
   const mk = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.assign(e, props); e.append(...kids); return e; };
   const btn = (id, text, onclick) => mk('button', { type: 'button', id, textContent: text, onclick });
   const num = (id, label, value, step = 5) => mk('label', { className: 'water-num' }, label, mk('input', { id, type: 'number', value, step, inputMode: 'numeric' }));
   const regionSel = mk('select', { id: 'water-region', ariaLabel: 'A room by name' });
-  const pickBtn = btn('water-pick', 'Pick on the map', () => { picking = !picking; if (picking) closeMenu(); refresh(); });
+  const pickBtn = btn('water-pick', 'Pick on the map', () => { picking = !picking; if (picking) { if (sel.auto) sel = { level: null, cells: [], region: '' }; closeMenu(); } refresh(); });
   const clearBtn = btn('water-clear', 'Clear', () => { sel = { level: null, cells: [], region: '' }; picking = false; say(''); refresh(); });
   const count = mk('p', { id: 'water-count', className: 'note' });
   const level = mk('p', { id: 'water-level', className: 'note', hidden: true }), plan = mk('p', { id: 'water-plan', className: 'note', hidden: true });
@@ -218,6 +250,10 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
   const found = (S) => (S?.map && !S.map.holding ? waterBeside(S.map, sel, asked()) : null);
   // The lines that say what the numbers mean: where the chosen cells stand, the water beside them, and what the tide as typed would do. Written again on every refresh and as the DM types.
   function explain(S = getState()) {
+    if (S?.map && !S.map.holding) {
+      const d = formDefaults(S.map, sel, Number(by.value));
+      for (const [field, value] of [[surf, d?.surface ?? 0], [to, d?.to ?? 5]]) if (!touched.has(field)) field.querySelector('input').value = value;
+    }
     const lv = S?.map && !S.map.holding ? levelOf(S.map, sel) : null, f = from.querySelector('input').value.trim();
     const words = levelText(lv), tide = planText(lv, { by: Number(by.value), to: feetOf(to.querySelector('input').value), from: f === '' ? null : feetOf(f) });
     level.hidden = !words; level.textContent = words;
@@ -228,8 +264,16 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
     lowBtn.hidden = begun() || !line || !near.low.length || near.keys.length > 0;
     plan.hidden = !tide || (f !== '' && feetOf(f) === null); plan.textContent = plan.hidden ? '' : tide;
   }
-  const typing = (field) => () => { typed = field; explain(); };
-  by.onchange = typing('to'); to.querySelector('input').oninput = typing('to'); from.querySelector('input').oninput = typing('to'); surf.querySelector('input').oninput = typing('surf');
+  const typing = (field, own) => () => { typed = field; if (own) touched.add(own); explain(); };
+  by.onchange = typing('to'); to.querySelector('input').oninput = typing('to', to); from.querySelector('input').oninput = typing('to'); surf.querySelector('input').oninput = typing('surf', surf);
+  // #2461: the first time the section comes on screen on a map, its one body of water is chosen.
+  if (globalThis.IntersectionObserver) new IntersectionObserver((seen) => {
+    const S = getState();
+    if (!seen.some((x) => x.isIntersecting) || !S?.map || S.map.holding || filledMap === S.map.id) return;
+    filledMap = S.map.id;
+    const start = !picking && !sel.region && !sel.cells.length ? startSel(S.map) : null;
+    if (start) { sel = start; refresh(); }
+  }).observe(host);
 
   // #2214: a line that says what was done is in the text's own colour; only a refusal is the red of the section's style.
   function say(text, done = false) { said = text; says.hidden = !text; says.textContent = text; says.style.color = done ? 'inherit' : ''; }
@@ -291,6 +335,7 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
     // Called on every refresh of the table UI.
     sync(S) {
       host.hidden = !!S.map.holding;
+      if (seenMap !== S.map.id) { seenMap = S.map.id; filledMap = null; touched.clear(); if (sel.auto) sel = { level: null, cells: [], region: '' }; }
       const rooms = S.map.regions;
       if (sel.region && !rooms.some((r) => r.id === sel.region)) sel.region = '';
       if (sel.level && !S.map.levels.some((l) => l.id === sel.level)) sel = { level: null, cells: [], region: '' };
@@ -298,7 +343,8 @@ export function initWater({ act, toast, getState, closeMenu, refresh, tileHex, d
       regionSel.value = sel.region; regionSel.disabled = !rooms.length;
       pickBtn.textContent = picking ? 'Done picking' : 'Pick on the map'; pickBtn.setAttribute('aria-pressed', String(picking));
       const room = rooms.find((r) => r.id === sel.region), n = room ? room.hexes.length : sel.cells.length;
-      count.textContent = n ? `${n} cell${n === 1 ? '' : 's'} chosen${room ? `: ${room.name}` : ` on ${S.map.levels.find((l) => l.id === sel.level)?.name ?? sel.level}`}.` : 'No cells chosen.';
+      count.textContent = n ? `${n} cell${n === 1 ? '' : 's'} chosen${room ? `: ${room.name}` : ` on ${S.map.levels.find((l) => l.id === sel.level)?.name ?? sel.level}`}${sel.auto ? ', the water standing there' : ''}.`
+        : ['No cells chosen.', S.map.holding ? '' : chooseWords(S.map)].filter(Boolean).join(' ');
       clearBtn.disabled = !n && !picking;
       explain(S);
       const rows = tideRows(S);
